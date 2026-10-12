@@ -68,6 +68,11 @@ constructor(
     private val workspaceBlurRenderNodeOutline = Outline()
     private val bounds = Rect()
     private val glassBounds = android.graphics.RectF()
+    private var workspaceEffect: RenderEffect? = null
+    private var workspaceEffectBlur = 0f
+    private var workspaceEffectGlass = false
+    private val workspaceEffectBounds = android.graphics.RectF()
+    private var workspaceEffectRadius = 0f
     private val folderBlurDrawable: BackgroundBlurDrawable? by lazy {
         if (!isBlurEnabled()) null
         else
@@ -157,34 +162,52 @@ constructor(
         workspaceBlurRenderNode.setOutline(workspaceBlurRenderNodeOutline)
         workspaceBlurRenderNode.setClipToOutline(true)
 
-        val radius =
+        val blurRadius =
             (folderBlurRadius * LiquidGlass.backdropBlur(context) * LiquidGlass.homeBlur(context))
                 .coerceAtLeast(1f)
-        val blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-        workspaceBlurRenderNode.setRenderEffect(
-            if (LiquidGlass.isEnabled(context)) {
-                // The lens sits where the folder is, in the backdrop's own coordinates.
-                if (pathWrapper != null) {
-                    glassBounds.set(pathWrapper.bounds)
-                    glassBounds.offset(view.left.toFloat(), view.top.toFloat())
-                } else {
-                    glassBounds.set(
-                        view.left.toFloat(),
-                        view.top.toFloat(),
-                        view.right.toFloat(),
-                        view.bottom.toFloat(),
-                    )
-                }
-                LiquidGlass.lensEffect(
-                    blur,
-                    glassBounds,
-                    pathWrapper?.cornerRadius ?: cornerRadius,
-                    context.resources.displayMetrics.density,
-                )
+        val glass = LiquidGlass.isEnabled(context)
+        val lensRadius = pathWrapper?.cornerRadius ?: cornerRadius
+        if (glass) {
+            // The lens sits where the folder is, in the backdrop's own coordinates.
+            if (pathWrapper != null) {
+                glassBounds.set(pathWrapper.bounds)
+                glassBounds.offset(view.left.toFloat(), view.top.toFloat())
             } else {
-                blur
+                glassBounds.set(
+                    view.left.toFloat(),
+                    view.top.toFloat(),
+                    view.right.toFloat(),
+                    view.bottom.toFloat(),
+                )
             }
-        )
+        }
+        // A new effect has the whole backdrop blurred again, so one is only made when it differs.
+        if (
+            workspaceEffect == null ||
+                blurRadius != workspaceEffectBlur ||
+                glass != workspaceEffectGlass ||
+                (glass &&
+                    (glassBounds != workspaceEffectBounds || lensRadius != workspaceEffectRadius))
+        ) {
+            val blur =
+                RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+            workspaceEffect =
+                if (glass) {
+                    LiquidGlass.lensEffect(
+                        blur,
+                        glassBounds,
+                        lensRadius,
+                        context.resources.displayMetrics.density,
+                    )
+                } else {
+                    blur
+                }
+            workspaceEffectBlur = blurRadius
+            workspaceEffectGlass = glass
+            workspaceEffectBounds.set(glassBounds)
+            workspaceEffectRadius = lensRadius
+        }
+        workspaceBlurRenderNode.setRenderEffect(workspaceEffect)
         canvas.drawRenderNode(workspaceBlurRenderNode)
     }
 
