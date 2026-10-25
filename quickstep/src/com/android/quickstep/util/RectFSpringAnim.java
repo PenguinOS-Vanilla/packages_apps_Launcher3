@@ -357,7 +357,8 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
                                         .setStiffness(mRectStiffness)
                                         .setDampingRatio(dampingZ))
                         .setStartVelocity(scaleVelocity)
-                        .setMaxValue(1f)
+                        // ColorOS lets the size spring pass its target for the landing bounce.
+                        .setMaxValue(mCos ? 1.25f : 1f)
                         .setMinimumVisibleChange(minVisibleChange)
                         .addEndListener((animation, canceled, value, velocity) -> {
                             if (mPaused) return;
@@ -443,7 +444,9 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
                     break;
             }
             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
-                onUpdateListener.onUpdate(mCurrentRect, mCurrentScaleProgress);
+                // Only the rect follows the bounce past the target; progress-driven effects
+                // (alpha, corner radius, home play fraction) stay within [0, 1].
+                onUpdateListener.onUpdate(mCurrentRect, Math.min(1f, mCurrentScaleProgress));
             }
         }
     }
@@ -533,6 +536,9 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
      */
     public static class DefaultSpringConfig extends SpringConfig {
 
+        /** ColorOS lets the landing icon dip to about 95% of its size. */
+        private static final float COS_CLOSE_BOUNCE_SIZE_FRACTION = 0.05f;
+
         public DefaultSpringConfig(Context context, DeviceProfile deviceProfile,
                 RectF startRect, RectF targetRect) {
             super(context, startRect, targetRect);
@@ -550,14 +556,29 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
                 stiffnessX = 330f;
                 dampingX = 1f;
                 stiffnessY = 250f;
-                dampingY = 1f;
+                dampingY = cosBounceDamping(
+                        rp.getDimension(R.dimen.cos_close_bounce_distance),
+                        Math.abs(targetRect.centerY() - startRect.centerY()));
                 rectStiffness = 330f;
-                rectDamping = 1f;
+                rectDamping = cosBounceDamping(
+                        COS_CLOSE_BOUNCE_SIZE_FRACTION * targetRect.width(),
+                        startRect.width() - targetRect.width());
                 cos = true;
             }
 
             this.startRect = startRect;
             this.targetRect = targetRect;
+        }
+
+        /**
+         * Damping ratio for which a spring released from rest overshoots its target by
+         * {@code overshoot} after travelling {@code distance}.
+         */
+        private static float cosBounceDamping(float overshoot, float distance) {
+            if (overshoot <= 0f || distance <= overshoot) return 1f;
+            double l = Math.log(overshoot / distance);
+            return Utilities.boundToRange(
+                    (float) (-l / Math.sqrt(Math.PI * Math.PI + l * l)), 0.5f, 1f);
         }
 
         private @Tracking int getDefaultTracking(@Nullable DeviceProfile deviceProfile) {
