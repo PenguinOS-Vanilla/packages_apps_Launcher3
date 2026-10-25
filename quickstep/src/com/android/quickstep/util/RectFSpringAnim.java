@@ -262,12 +262,13 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
         return mAnimsStarted && !isEnded();
     }
 
+    /** How far the window has given way to its icon. */
     public float getCosFadeProgress() {
         if (mCosStartTime == 0) {
             return 0f;
         }
-        float t = Math.max(0, SystemClock.uptimeMillis() - mCosStartTime - 60) / 1000f;
-        float wt = (float) Math.sqrt(3000) * t;
+        float t = Math.max(0, SystemClock.uptimeMillis() - mCosStartTime - 17) / 1000f;
+        float wt = 30f * t;
         return 1 - (1 + wt) * (float) Math.exp(-wt);
     }
 
@@ -544,12 +545,14 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
             dampingY = rp.getFloat(R.dimen.swipe_up_rect_y_damping_ratio);
             rectStiffness = rp.getFloat(R.dimen.swipe_up_rect_scale_stiffness_v2);
             if (QuickstepTransitionManager.cosExperience(context)) {
-                stiffnessX = 380f;
-                dampingX = 0.9f;
-                stiffnessY = 340f;
-                dampingY = 0.9f;
-                rectStiffness = 380f;
-                rectDamping = 0.95f;
+                // ColorOS 17 values: about 18 rad/s, landing with a fixed-size bounce. Derive the
+                // damping from the travel so it is the same on any screen.
+                stiffnessX = 330f;
+                dampingX = 1f;
+                stiffnessY = 250f;
+                dampingY = 1f;
+                rectStiffness = 330f;
+                rectDamping = 1f;
                 cos = true;
             }
 
