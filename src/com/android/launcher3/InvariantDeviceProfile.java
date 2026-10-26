@@ -193,6 +193,9 @@ public class InvariantDeviceProfile {
      */
     public int numDatabaseHotseatIcons;
 
+    /** The grid's own hotseat count for two-panel layouts; the database may hold more. */
+    public int numTwoPanelHotseatIcons;
+
     public float[] hotseatBarBottomSpace;
     public float[] hotseatQsbSpace;
 
@@ -469,9 +472,13 @@ public class InvariantDeviceProfile {
 
         horizontalMargin = displayOption.horizontalMargin;
 
-        numShownHotseatIcons = 9;
-        numDatabaseHotseatIcons = deviceType == TYPE_MULTI_DISPLAY || deviceType == TYPE_DESKTOP
-                ? Math.max(9, closestProfile.numDatabaseHotseatIcons) : 9;
+        // The bottom dock fits as many pinned apps as its width allows, so keep room for the widest
+        // screen.
+        numShownHotseatIcons = closestProfile.numHotseatIcons;
+        numTwoPanelHotseatIcons = deviceType == TYPE_MULTI_DISPLAY || deviceType == TYPE_DESKTOP
+                ? closestProfile.numDatabaseHotseatIcons : closestProfile.numHotseatIcons;
+        numDatabaseHotseatIcons = Math.max(com.android.launcher3.util.PenguinDockMetrics.MAX_PINNED,
+                numTwoPanelHotseatIcons);
 
         hotseatBarBottomSpace = displayOption.hotseatBarBottomSpace;
         hotseatQsbSpace = displayOption.hotseatQsbSpace;
@@ -906,7 +913,7 @@ public class InvariantDeviceProfile {
                 }
             }
             numShownHotseatIcons =
-                    isTwoPanels ? inv.numDatabaseHotseatIcons : inv.numShownHotseatIcons;
+                    isTwoPanels ? inv.numTwoPanelHotseatIcons : inv.numShownHotseatIcons;
             numAllAppsColumns = isTwoPanels ? inv.numDatabaseAllAppsColumns : inv.numAllAppsColumns;
             hotseatSpecsId = isTwoPanels ? inv.hotseatSpecsTwoPanelId : inv.hotseatSpecsId;
             workspaceCellSpecsId = isTwoPanels ? inv.workspaceCellSpecsTwoPanelId
