@@ -118,6 +118,8 @@ public class Hotseat extends CellLayout implements Insettable {
     private @Nullable PenguinDockGlass mQsbPillGlass;
     /** The Search pill's centre as a distance from the bottom of the home screen; -1 if none. */
     private int mSearchPillCentreFromBottom = -1;
+    /** How far home blurs the dock content, from {@link #setDockContentBlur}. */
+    private float mDockContentBlur;
     private int mDockBlurMargin;
     /** Whether the dock lays out at its natural width (PenguinDockMetrics.usesNaturalDock). */
     private boolean mNaturalDock;
@@ -137,9 +139,8 @@ public class Hotseat extends CellLayout implements Insettable {
 
     /** Sets how far the dock content is blurred as part of home, from 0 (sharp) to 1. */
     public void setDockContentBlur(float progress) {
-        mDockGlass.setFlatProgress(progress);
-        if (mSearchPillGlass != null) mSearchPillGlass.setFlatProgress(progress);
-        if (mQsbPillGlass != null) mQsbPillGlass.setFlatProgress(progress);
+        mDockContentBlur = progress;
+        updateGlassFlatProgress();
     }
 
     public void setDockCompanionSlotCount(int count) {
@@ -512,36 +513,23 @@ public class Hotseat extends CellLayout implements Insettable {
     public void setScaleX(float scaleX) {
         if (scaleX == getScaleX()) return;
         super.setScaleX(scaleX);
-        invalidateSearchPillGlass();
+        updateGlassFlatProgress();
     }
 
     @Override
     public void setScaleY(float scaleY) {
         if (scaleY == getScaleY()) return;
         super.setScaleY(scaleY);
-        invalidateSearchPillGlass();
+        updateGlassFlatProgress();
     }
 
-    @Override
-    public void setPivotX(float pivotX) {
-        super.setPivotX(pivotX);
-        if (getScaleX() != 1f) invalidateSearchPillGlass();
-    }
-
-    @Override
-    public void setPivotY(float pivotY) {
-        super.setPivotY(pivotY);
-        if (getScaleY() != 1f) invalidateSearchPillGlass();
-    }
-
-    /**
-     * The pill's compositor glass only takes a new position when the pill redraws, so redraw
-     * it while the hotseat scales (folder open, drag) or the glass is left behind its label.
-     */
-    private void invalidateSearchPillGlass() {
-        if (mSearchPill == null) return;
-        mSearchPill.invalidate();
-        if (mQsbPillGlass != null) mQsb.invalidate();
+    /** The compositor glass lags the views by a frame, so a scaled dock uses the plain fill. */
+    private void updateGlassFlatProgress() {
+        if (mDockGlass == null) return;
+        float progress = getScaleX() != 1f || getScaleY() != 1f ? 1f : mDockContentBlur;
+        mDockGlass.setFlatProgress(progress);
+        if (mSearchPillGlass != null) mSearchPillGlass.setFlatProgress(progress);
+        if (mQsbPillGlass != null) mQsbPillGlass.setFlatProgress(progress);
     }
 
     @Override
