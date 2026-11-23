@@ -385,6 +385,8 @@ public class FloatingIconView extends FrameLayout implements
         } else {
             mClipIconView.setMultiSpanSuperIconParams(false, 1, 1, 0f, null);
         }
+        // A large icon is shaped by its own outline, so don't clip it here.
+        setClipChildren(!isMultiSpanSuperIcon);
         mBadge = badge;
         final int originalHeight = lp.height;
         final int originalWidth = lp.width;

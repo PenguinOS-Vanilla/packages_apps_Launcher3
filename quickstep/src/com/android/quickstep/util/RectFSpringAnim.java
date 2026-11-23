@@ -424,7 +424,9 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
             float currentHeight = Utilities.mapRange(mCurrentScaleProgress, mStartRect.height(),
                     mTargetRect.height());
             if (mCos && mStartRect.width() > 0 && mTargetRect.width() > 0) {
-                currentHeight = currentWidth * Utilities.mapRange(mCurrentScaleProgress,
+                // The landing bounce changes the size, not the shape.
+                currentHeight = currentWidth * Utilities.mapRange(
+                        Math.min(mCurrentScaleProgress, 1f),
                         mStartRect.height() / mStartRect.width(),
                         mTargetRect.height() / mTargetRect.width());
             }
