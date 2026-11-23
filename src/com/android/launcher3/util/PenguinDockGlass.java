@@ -1,11 +1,15 @@
 /* Copyright (C) 2026 The PenguinOS Project. SPDX-License-Identifier: Apache-2.0 */
 package com.android.launcher3.util;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewParent;
@@ -48,6 +52,9 @@ public final class PenguinDockGlass extends Drawable {
             float a = viewAlpha();
             if (a != viewAlpha) {
                 viewAlpha = a;
+                // A faded or hidden parent stops drawing the owner, so push the region's alpha
+                // now; the compositor would otherwise keep showing the last blur.
+                updateBlurNow();
                 // The dock glass is drawn by hand rather than as a background, so redraw the owner.
                 invalidateSelf();
                 owner.invalidate();
@@ -67,10 +74,73 @@ public final class PenguinDockGlass extends Drawable {
             owner.getViewTreeObserver().addOnPreDrawListener(viewAlphaWatcher);
         }
     }
+    /** Draw from the blurred still wallpaper inside the view rather than the compositor. */
+    private boolean wallpaperBackdrop;
+    /** The backdrop was drawn last frame, so any compositor region is parked at alpha 0. */
+    private boolean backdropActive;
+    private final Paint backdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Matrix backdropMatrix = new Matrix();
+    private Bitmap backdropBitmap;
+    private BitmapShader backdropShader;
+
+    /**
+     * Draws this glass from the blurred still wallpaper, so it follows its owner through
+     * transitions. A live wallpaper keeps the compositor glass.
+     */
+    public void setWallpaperBackdrop(boolean enabled) {
+        if (wallpaperBackdrop == enabled) return;
+        wallpaperBackdrop = enabled;
+        invalidateSelf();
+        owner.invalidate();
+    }
+
+    private boolean drawBackdrop(Canvas canvas, float radius, float density) {
+        View root = owner.getRootView();
+        if (root == null || root == owner || root.getWidth() <= 0) return false;
+        int dp = blurDp >= 0 ? blurDp : searchPanel ? SEARCH_BLUR_DP : DOCK_BLUR_DP;
+        Bitmap bitmap = com.android.launcher3.util.WallpaperBackdrop.get(owner.getContext())
+                .getBitmap(owner, root.getWidth(), root.getHeight(), Math.round(dp * density));
+        if (bitmap == null) return false;
+        if (bitmap != backdropBitmap) {
+            backdropBitmap = bitmap;
+            backdropShader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            backdropPaint.setShader(backdropShader);
+        }
+        // Sample where the owner rests on the screen (layout and scroll, no transforms), so the
+        // glass travels with it as a part of it.
+        float originX = 0, originY = 0;
+        for (View v = owner; v != root; ) {
+            if (!(v.getParent() instanceof View parent)) return false;
+            originX += v.getLeft() - parent.getScrollX();
+            originY += v.getTop() - parent.getScrollY();
+            v = parent;
+        }
+        backdropMatrix.setScale(root.getWidth() / (float) bitmap.getWidth(),
+                root.getHeight() / (float) bitmap.getHeight());
+        backdropMatrix.postTranslate(-originX, -originY);
+        backdropShader.setLocalMatrix(backdropMatrix);
+        backdropPaint.setAlpha(alpha);
+        rect.set(getBounds());
+        canvas.drawRoundRect(rect, radius, radius, backdropPaint);
+        return true;
+    }
+
     @Override public void draw(Canvas canvas) {
         if (getBounds().isEmpty()) return;
         float density = owner.getResources().getDisplayMetrics().density;
         float radius = radius(density);
+        if (wallpaperBackdrop && drawBackdrop(canvas, radius, density)) {
+            backdropActive = true;
+            if (blur != null) {
+                // A region made before the backdrop was ready keeps its last state until drawn.
+                blur.setAlpha(0);
+                blur.setBounds(getBounds());
+                blur.draw(canvas);
+            }
+            drawRim(canvas, radius, density, 1f);
+            return;
+        }
+        backdropActive = false;
         WindowManager wm = owner.getContext().getSystemService(WindowManager.class);
         boolean enabled = wm != null && wm.isCrossWindowBlurEnabled();
         float live = liveWarmupFrames > 0 ? 0f : 1f - flatProgress;
@@ -104,7 +174,12 @@ public final class PenguinDockGlass extends Drawable {
         // Live iOS glass gets its lit rim from SurfaceFlinger, so the flat one only shows as
         // much as the plain fill stands in for it.
         float rimAlpha = !noGlass && LiquidGlass.isIosGlass(owner.getContext()) ? fillAlpha : 1f;
+        drawRim(canvas, radius, density, rimAlpha);
+    }
+
+    private void drawRim(Canvas canvas, float radius, float density, float rimAlpha) {
         if (rimAlpha <= 0f) return;
+        rect.set(getBounds());
         rect.inset(density * 0.25f, density * 0.25f);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(density * 0.5f);
@@ -114,6 +189,11 @@ public final class PenguinDockGlass extends Drawable {
     }
     /** Sets the region's blur radius and alpha; returns whether either changed. */
     private boolean updateBlur(float density) {
+        if (backdropActive) {
+            boolean changed = blur.getAlpha() != 0;
+            blur.setAlpha(0);
+            return changed;
+        }
         float live = liveWarmupFrames > 0 ? 0f : 1f - flatProgress;
         // Keep a hidden region while flat, a re-added one is misplaced for a frame.
         boolean track = live == 0f && alpha > 0 && viewAlpha > 0f;
