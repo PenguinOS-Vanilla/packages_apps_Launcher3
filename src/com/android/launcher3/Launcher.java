@@ -1046,6 +1046,8 @@ public class Launcher extends StatefulActivity<LauncherState>
     public void onStateSetStart(LauncherState state) {
         super.onStateSetStart(state);
         mWorkspace.getBatchEditor().onStateChanged(state);
+        mWorkspace.setFolderGlassAllowed(!coversHomeFolders(state));
+        scaleWorkspaceDragWithState(state);
         addActivityFlags(ACTIVITY_STATE_TRANSITION_ACTIVE);
 
         if (state.hasFlag(FLAG_WORKSPACE_ICONS_BEING_DRAGGED)) {
@@ -1089,6 +1091,28 @@ public class Launcher extends StatefulActivity<LauncherState>
      */
     protected Optional<EventEnum> getAllAppsEntryEvent() {
         return Optional.of(LAUNCHER_ALLAPPS_ENTRY_WITH_DEVICE_SEARCH);
+    }
+
+    /** An item picked up from the home pages shrinks with them into the drag layout. */
+    private void scaleWorkspaceDragWithState(LauncherState state) {
+        if (!mDragController.isDragging()) return;
+        DropTarget.DragObject drag = mDragController.mDragObject;
+        if (drag == null || drag.dragView == null || !(drag.dragSource instanceof Workspace)
+                || drag.dragInfo == null
+                || drag.dragInfo.container != LauncherSettings.Favorites.CONTAINER_DESKTOP) {
+            return;
+        }
+        float from = mWorkspace.getScaleX();
+        float to = state.getWorkspaceScaleAndTranslation(this).scale;
+        if (from <= 0f || to <= 0f || Math.abs(from - to) < 0.001f) return;
+        DragView dragView = drag.dragView;
+        dragView.animateStateScale(dragView.getStateScale() * to / from,
+                state.getTransitionDuration(this, true));
+    }
+
+    /** States whose surface covers home folders, whose frosted tiles would show through. */
+    private static boolean coversHomeFolders(LauncherState state) {
+        return state == LauncherState.ALL_APPS || state == LauncherState.OVERVIEW;
     }
 
     @Override
