@@ -1827,6 +1827,16 @@ public class TaskbarStashController implements TaskbarControllers.LoggableTaskba
                         computeTaskbarJankMonitorTag(changedFlags));
                 return mAnimator;
             }
+            // The stash animation can be dropped, leaving the taskbar drawn; heal it here.
+            if ((mAnimator == null || !mAnimator.isStarted())
+                    && Float.compare(mIconAlphaForStash.getValue(), isStashed ? 0 : 1) != 0) {
+                Log.w(TAG, "Stash state " + isStashed + " was never animated, reapplying");
+                mLastStartedTransitionType = animationType;
+                createAnimToIsStashed(isStashed, duration, animationType,
+                        /* shouldDelayBackground = */ false,
+                        computeTaskbarJankMonitorTag(changedFlags));
+                return mAnimator;
+            }
             return null;
         }
 
