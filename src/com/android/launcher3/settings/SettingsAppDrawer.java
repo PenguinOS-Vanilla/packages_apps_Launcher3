@@ -114,7 +114,9 @@ public class SettingsAppDrawer extends CollapsingToolbarBaseActivity
                 LauncherPrefs.DRAWER_SEARCH.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.DRAWER_SCROLLBAR.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.SEARCH_BAR_BOTTOM.getSharedPrefKey().equals(key) ||
-                LauncherPrefs.ALL_APPS_DARK_TEXT.getSharedPrefKey().equals(key)) {
+                LauncherPrefs.ALL_APPS_DARK_TEXT.getSharedPrefKey().equals(key)
+                // Drawer icons keep the bitmaps loaded for the old setting until they reload.
+                || LauncherPrefs.ALLAPPS_THEMED_ICONS.getSharedPrefKey().equals(key)) {
             LauncherAppState.INSTANCE.executeIfCreated(app -> app.setNeedsRestart());
         }
         if (LauncherPrefs.DRAWER_LIST.getSharedPrefKey().equals(key)) {
