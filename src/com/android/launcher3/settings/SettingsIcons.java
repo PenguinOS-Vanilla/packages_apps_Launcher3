@@ -24,6 +24,7 @@ import androidx.annotation.VisibleForTesting;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
+import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartFragmentCallback;
@@ -42,7 +43,10 @@ import com.android.launcher3.R;
 import com.android.launcher3.customization.IconDatabase;
 import com.android.launcher3.display.DisplayController;
 import com.android.launcher3.display.LauncherDisplayInfo;
+import com.android.launcher3.icons.ThemedIconSettings;
 import com.android.launcher3.icons.pack.IconPackSettingsActivity;
+import com.android.launcher3.settings.preferences.ColorPreference;
+import com.android.launcher3.settings.preferences.CustomSeekBarPreference;
 import com.android.launcher3.util.SafeCloseable;
 import com.android.launcher3.util.SettingsCache;
 
@@ -147,6 +151,9 @@ public class SettingsIcons extends CollapsingToolbarBaseActivity
         private String mHighLightKey;
 
         private boolean mPreferenceHighlighted = false;
+
+        private ColorPreference mBackgroundColorPref;
+        private ColorPreference mForegroundColorPref;
 
         @Override
         public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -305,8 +312,92 @@ public class SettingsIcons extends CollapsingToolbarBaseActivity
                         return true;
                     });
                     return true;
+                case ThemedIconSettings.KEY_THEMED_ICONS:
+                    setupThemedIconsSwitch(preference);
+                    return true;
+                case ThemedIconSettings.KEY_ICON_SCALE:
+                    setupThemedIconScale(preference);
+                    return true;
+                case ThemedIconSettings.KEY_COLOR_PRESET:
+                    setupThemedIconColorPreset(preference);
+                    return true;
+                case ThemedIconSettings.KEY_BACKGROUND_COLOR:
+                    mBackgroundColorPref = (ColorPreference) preference;
+                    setupThemedIconColor(preference, true /* background */);
+                    return true;
+                case ThemedIconSettings.KEY_FOREGROUND_COLOR:
+                    mForegroundColorPref = (ColorPreference) preference;
+                    setupThemedIconColor(preference, false /* background */);
+                    return true;
             }
             return true;
+        }
+
+        private void setupThemedIconsSwitch(Preference preference) {
+            ((TwoStatePreference) preference)
+                    .setChecked(ThemedIconSettings.isThemedIconsEnabled(getContext()));
+            preference.setOnPreferenceChangeListener((p, newValue) -> {
+                Settings.Secure.putInt(getContext().getContentResolver(),
+                        ThemedIconSettings.KEY_THEMED_ICONS, ((Boolean) newValue) ? 1 : 0);
+                return true;
+            });
+        }
+
+        private void setupThemedIconScale(Preference preference) {
+            CustomSeekBarPreference scalePref = (CustomSeekBarPreference) preference;
+            scalePref.setValue(Settings.Secure.getInt(getContext().getContentResolver(),
+                    ThemedIconSettings.KEY_ICON_SCALE, ThemedIconSettings.DEFAULT_ICON_SCALE));
+            scalePref.setOnPreferenceChangeListener((p, newValue) -> {
+                Settings.Secure.putInt(getContext().getContentResolver(),
+                        ThemedIconSettings.KEY_ICON_SCALE, (Integer) newValue);
+                return true;
+            });
+        }
+
+        private void setupThemedIconColorPreset(Preference preference) {
+            ListPreference presetPref = (ListPreference) preference;
+            String current = Settings.Secure.getString(getContext().getContentResolver(),
+                    ThemedIconSettings.KEY_COLOR_PRESET);
+            if (current == null) {
+                current = ThemedIconSettings.COLOR_PRESET_AXICONS;
+            }
+            presetPref.setValue(current);
+            updateColorPrefsVisibility(current);
+            presetPref.setOnPreferenceChangeListener((p, newValue) -> {
+                String preset = (String) newValue;
+                Settings.Secure.putString(getContext().getContentResolver(),
+                        ThemedIconSettings.KEY_COLOR_PRESET, preset);
+                updateColorPrefsVisibility(preset);
+                return true;
+            });
+        }
+
+        private void updateColorPrefsVisibility(String preset) {
+            boolean showCustomColors = ThemedIconSettings.COLOR_PRESET_CUSTOM.equals(preset);
+            if (mBackgroundColorPref != null) {
+                mBackgroundColorPref.setVisible(showCustomColors);
+            }
+            if (mForegroundColorPref != null) {
+                mForegroundColorPref.setVisible(showCustomColors);
+            }
+        }
+
+        private void setupThemedIconColor(Preference preference, boolean background) {
+            ColorPreference colorPref = (ColorPreference) preference;
+            int current = background
+                    ? ThemedIconSettings.getBackgroundColor(getContext())
+                    : ThemedIconSettings.getForegroundColor(getContext());
+            colorPref.setValue(current);
+            String preset = Settings.Secure.getString(getContext().getContentResolver(),
+                    ThemedIconSettings.KEY_COLOR_PRESET);
+            colorPref.setVisible(ThemedIconSettings.COLOR_PRESET_CUSTOM.equals(preset));
+            colorPref.setOnPreferenceChangeListener((p, newValue) -> {
+                Settings.Secure.putString(getContext().getContentResolver(),
+                        background ? ThemedIconSettings.KEY_BACKGROUND_COLOR
+                                : ThemedIconSettings.KEY_FOREGROUND_COLOR,
+                        String.valueOf((int) (Integer) newValue));
+                return true;
+            });
         }
 
         @Override
