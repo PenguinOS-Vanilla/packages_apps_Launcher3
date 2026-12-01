@@ -7,7 +7,7 @@
 <resources>
     <string name="themed_icons_category_title">Themed icons style</string>
     <string name="themed_icons_title">Enable themed icons customization</string>
-    <string name="themed_icons_summary">Choose the colors and size of themed icons</string>
+    <string name="themed_icons_summary">Choose the colors and size of themed icons. Themed icons must be on in Wallpaper &amp; style</string>
     <string name="themed_icon_scale_title">Icon scale</string>
     <string name="themed_icon_color_preset_title">Color preset</string>
     <string name="themed_icon_color_preset_axicons">Legacy</string>
