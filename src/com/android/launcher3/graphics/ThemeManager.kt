@@ -16,6 +16,7 @@
 
 package com.android.launcher3.graphics
 
+import com.android.launcher3.icons.ThemedIconSettings
 import android.content.Context
 import android.content.res.Resources
 import android.database.ContentObserver
@@ -126,6 +127,11 @@ constructor(
             }
         context.contentResolver.registerContentObserver(
             Settings.Secure.getUriFor("nos_themed_icons"), false, nosObserver)
+        // Themed icon colors and scale chosen in the launcher's icon settings.
+        for (key in THEMED_ICON_KEYS) {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(key), false, nosObserver)
+        }
 
         lifecycle.addCloseable {
             prefs.removeListener(prefListener, PREF_ICON_SHAPE)
@@ -211,7 +217,8 @@ constructor(
         val themeKey =
             themePreference.value
                 ?: if (Themes.isNosThemedIconsEnabled(context)) MONO_THEME_VALUE else null
-        val themeCode = themeKey?.toString() ?: "no-theme"
+        val themeCode =
+            themeKey?.let { it.toString() + ThemedIconSettings.getState(context) } ?: "no-theme"
 
         val iconControllerFactory =
             if (oldState?.themeCode == themeCode) {
@@ -273,5 +280,14 @@ constructor(
             generateIconShape(size, getPath(size.toFloat()))
 
         const val ICON_FACTORY_DAGGER_KEY = "ICON_FACTORIES"
+
+        private val THEMED_ICON_KEYS =
+            arrayOf(
+                ThemedIconSettings.KEY_THEMED_ICONS,
+                ThemedIconSettings.KEY_ICON_SCALE,
+                ThemedIconSettings.KEY_COLOR_PRESET,
+                ThemedIconSettings.KEY_BACKGROUND_COLOR,
+                ThemedIconSettings.KEY_FOREGROUND_COLOR,
+            )
     }
 }

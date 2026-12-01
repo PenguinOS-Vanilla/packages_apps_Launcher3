@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: 2026 Lunaris-AOSP
+     SPDX-FileCopyrightText: 2026 The PenguinOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="themed_icons_category_title">Themed icons style</string>
+    <string name="themed_icons_title">Enable themed icons customization</string>
+    <string name="themed_icons_summary">Choose the colors and size of themed icons</string>
+    <string name="themed_icon_scale_title">Icon scale</string>
+    <string name="themed_icon_color_preset_title">Color preset</string>
+    <string name="themed_icon_color_preset_axicons">Legacy</string>
+    <string name="themed_icon_color_preset_aosp">AOSP</string>
+    <string name="themed_icon_color_preset_custom">Custom</string>
+    <string name="themed_icon_background_color_title">Icon background color</string>
+    <string name="themed_icon_foreground_color_title">Icon foreground color</string>
+
+    <string-array name="themed_icon_color_preset_entries" translatable="false">
+        <item>@string/themed_icon_color_preset_axicons</item>
+        <item>@string/themed_icon_color_preset_aosp</item>
+        <item>@string/themed_icon_color_preset_custom</item>
+    </string-array>
+
+    <string-array name="themed_icon_color_preset_values" translatable="false">
+        <item>axicons</item>
+        <item>aosp</item>
+        <item>custom</item>
+    </string-array>
+
+    <!-- Color picker -->
+    <string name="color_picker_hsb">HSB</string>
+    <string name="color_picker_rgb">RGB</string>
+    <string name="color_picker_hue">Hue</string>
+    <string name="color_picker_saturation">Saturation</string>
+    <string name="color_picker_brightness">Brightness</string>
+    <string name="color_picker_red">Red</string>
+    <string name="color_picker_green">Green</string>
+    <string name="color_picker_blue">Blue</string>
+    <string name="color_picker_hex">HEX</string>
+</resources>
