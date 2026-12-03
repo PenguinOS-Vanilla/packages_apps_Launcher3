@@ -878,6 +878,11 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                     mActivityContext.getActivityComponent().getSharedAppsPool());
         }
         setupHeader();
+        if (mUsingTabs) {
+            // Each page's setup binds the shared fast scroller in turn, leaving it on the last one
+            // (work or categories) even though the pager shows the first.
+            onActivePageChanged(mViewPager.getNextPage());
+        }
 
         if (isSearchBarFloating()) {
             // Keep the scroller above the search bar.
