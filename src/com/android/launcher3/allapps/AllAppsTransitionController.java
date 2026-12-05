@@ -222,6 +222,7 @@ public class AllAppsTransitionController
      */
     @Override
     public void setState(LauncherState state) {
+        mAllAppScale.updateValue(1f);
         setProgress(state.getVerticalProgress(mLauncher));
         setAlphas(state, new StateAnimationConfig(), NO_ANIM_PROPERTY_SETTER);
     }
@@ -243,6 +244,17 @@ public class AllAppsTransitionController
                 * (1 - backProgress);
 
         mAllAppScale.updateValue(scaleProgress);
+    }
+
+    @Override
+    public void onBackCancelled(LauncherState toState) {
+        // The last progress events of a cancelled swipe can be lost, which left the drawer
+        // shrunk as if mid-swipe; always settle it back at full size.
+        if (mAllAppScale.value != 1f && !mAllAppScale.isAnimating()) {
+            mAllAppScale.animateToValue(1f)
+                    .setDuration(REVERT_SWIPE_ALL_APPS_TO_HOME_ANIMATION_DURATION_MS)
+                    .start();
+        }
     }
 
     private void onScaleProgressChanged() {
@@ -323,6 +335,9 @@ public class AllAppsTransitionController
         if (mLauncher.isInState(ALL_APPS) && !ALL_APPS.equals(toState)) {
             // Reset scale after switching states.
             builder.addEndListener(success -> mAllAppScale.updateValue(1f));
+        } else if (ALL_APPS.equals(toState) && mAllAppScale.value != 1f) {
+            // Opening the drawer always starts at full size.
+            mAllAppScale.updateValue(1f);
         }
 
         float targetProgress = toState.getVerticalProgress(mLauncher);
