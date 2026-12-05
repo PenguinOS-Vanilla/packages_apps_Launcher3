@@ -5,7 +5,10 @@ import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
 
 import android.app.WallpaperManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.PointF;
@@ -29,6 +32,9 @@ import java.util.WeakHashMap;
 public final class WallpaperBackdrop {
 
     private static final String TAG = "WallpaperBackdrop";
+    /** WallpaperManager.EXTRA_WHICH_WALLPAPER_CHANGED, hidden from the SDK. */
+    private static final String EXTRA_WHICH_WALLPAPER_CHANGED =
+            "android.service.wallpaper.extra.WHICH_WALLPAPER_CHANGED";
 
     /** Most the copy is reduced; the blur hides the lost detail. */
     private static final int MAX_DOWNSCALE = 12;
@@ -72,6 +78,20 @@ public final class WallpaperBackdrop {
         mWallpaperManager.addOnColorsChangedListener((colors, which) -> {
             if ((which & WallpaperManager.FLAG_SYSTEM) != 0) reloadAll();
         }, MAIN_EXECUTOR.getHandler());
+        // Before the first unlock the default wallpaper is handed out with no change event after.
+        IntentFilter filter = new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED);
+        filter.addAction(Intent.ACTION_USER_UNLOCKED);
+        context.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                int which = intent.getIntExtra(EXTRA_WHICH_WALLPAPER_CHANGED,
+                        WallpaperManager.FLAG_SYSTEM);
+                if (Intent.ACTION_USER_UNLOCKED.equals(intent.getAction())
+                        || (which & WallpaperManager.FLAG_SYSTEM) != 0) {
+                    reloadAll();
+                }
+            }
+        }, filter, null, MAIN_EXECUTOR.getHandler(), Context.RECEIVER_NOT_EXPORTED);
     }
 
     /**
