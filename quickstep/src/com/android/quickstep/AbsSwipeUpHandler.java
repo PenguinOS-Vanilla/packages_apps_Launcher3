@@ -2796,6 +2796,12 @@ public abstract class AbsSwipeUpHandler<
         endLauncherTransitionController();
 
         if (mRecentsView != null) {
+            if (mGestureState.getEndTarget() == RECENTS && mRecentsAnimationController != null
+                    && hasTargets()) {
+                // Overview draws the live tile from here, which needs the targets and end target.
+                mRecentsView.ensureLiveTileHandOff(
+                        mRecentsAnimationController, mRecentsAnimationTargets);
+            }
             mRecentsView.onGestureAnimationEnd();
         }
         if (mGestureAnimationEndCallback != null) {

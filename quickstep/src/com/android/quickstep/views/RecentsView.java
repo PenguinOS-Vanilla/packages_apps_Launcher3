@@ -2820,6 +2820,8 @@ public abstract class RecentsView<
         setEnableFreeScroll(true);
         setEnableDrawingLiveTile(mCurrentGestureEndTarget == GestureState.GestureEndTarget.RECENTS);
         Log.d(TAG, "onGestureAnimationEnd - mEnableDrawingLiveTile: " + mEnableDrawingLiveTile);
+        ActiveGestureLog.INSTANCE.addLog("RecentsView.onGestureAnimationEnd: liveTile="
+                + mEnableDrawingLiveTile + ", targets=" + (mRemoteTargetHandles != null));
         if (mEnableDrawingLiveTile) {
             mBlurUtils.setDrawLiveTileBelowRecents(true);
             redrawLiveTile();
@@ -5015,6 +5017,24 @@ public abstract class RecentsView<
     @Nullable
     public RemoteTargetHandle[] getRemoteTargetHandles() {
         return mRemoteTargetHandles;
+    }
+
+    /** Restores the targets a gesture that settled in Overview needs to draw the live tile. */
+    public void ensureLiveTileHandOff(RecentsAnimationController recentsAnimationController,
+            RecentsAnimationTargets recentsAnimationTargets) {
+        boolean hasTargets = mRemoteTargetHandles != null && mRecentsAnimationController != null;
+        boolean hasEndTarget = mCurrentGestureEndTarget == GestureState.GestureEndTarget.RECENTS;
+        if (hasTargets && hasEndTarget) {
+            return;
+        }
+        ActiveGestureLog.INSTANCE.addLog("RecentsView.ensureLiveTileHandOff: hadTargets="
+                + hasTargets + ", endTarget=" + mCurrentGestureEndTarget);
+        if (!hasTargets) {
+            setRecentsAnimationTargets(recentsAnimationController, recentsAnimationTargets);
+            runActionOnRemoteHandles(remoteTargetHandle ->
+                    remoteTargetHandle.getTaskViewSimulator().setScroll(getScrollOffset()));
+        }
+        mCurrentGestureEndTarget = GestureState.GestureEndTarget.RECENTS;
     }
 
     public void setRecentsAnimationTargets(RecentsAnimationController recentsAnimationController,
