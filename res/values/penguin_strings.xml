@@ -47,4 +47,26 @@
     <!-- Home screen folder blur -->
     <string name="pref_folder_blur_title">Blur folders</string>
     <string name="pref_folder_blur_summary">Show home screen folders as frosted glass over the wallpaper</string>
+
+    <!-- Recents layout style -->
+    <string name="recents_style_title">Recents layout style</string>
+    <string name="recents_style_default">Default</string>
+    <string name="recents_style_stock">Scale effect</string>
+    <string name="recents_style_staple">Kami style</string>
+    <string name="recents_style_ios">iOS style</string>
+    <string name="recents_style_oxygen">OxygenOS style</string>
+    <string-array name="recents_styles_entries">
+        <item>@string/recents_style_default</item>
+        <item>@string/recents_style_stock</item>
+        <item>@string/recents_style_staple</item>
+        <item>@string/recents_style_ios</item>
+        <item>@string/recents_style_oxygen</item>
+    </string-array>
+    <string-array name="recents_styles_values" translatable="false">
+        <item>default</item>
+        <item>stock</item>
+        <item>staple</item>
+        <item>ios</item>
+        <item>oxygen</item>
+    </string-array>
 </resources>

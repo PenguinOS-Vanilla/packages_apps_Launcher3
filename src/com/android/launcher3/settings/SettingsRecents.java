@@ -294,6 +294,7 @@ public class SettingsRecents extends CollapsingToolbarBaseActivity
             boolean carousel = "carousel".equals(layout) || "tilt".equals(layout);
             boolean list = "vertical".equals(layout) || "slim".equals(layout);
             setVisible("pref_recents_mini", carousel);
+            setVisible("pref_recents_style", "carousel".equals(layout));
             setVisible("pref_recents_center_running", carousel);
             setVisible("pref_recents_app_label", carousel || "grid".equals(layout));
             setVisible("pref_recents_circular", list);

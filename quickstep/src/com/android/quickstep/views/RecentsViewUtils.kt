@@ -228,7 +228,15 @@ constructor(
                     .toList()
             }
 
-        return visibleTaskViews
+        // Stacked Recents styles show more cards than the two either side of the centre.
+        val stacked =
+            if (recentsView.isStackRecentsStyleActive) {
+                taskViews.filter { recentsView.isStackTaskWithinBounds(it) }
+            } else {
+                emptyList()
+            }
+        return (visibleTaskViews + stacked)
+            .distinct()
             .flatMap { taskView -> taskView.taskContainers }
             .map { taskContainer -> taskContainer.task.key.id }
             .toList()

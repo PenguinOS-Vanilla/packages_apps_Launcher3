@@ -24,6 +24,7 @@ import static android.view.View.MeasureSpec.EXACTLY;
 import static android.view.View.MeasureSpec.makeMeasureSpec;
 
 import static com.android.app.animation.Interpolators.ACCELERATE_0_75;
+import static com.android.app.animation.Interpolators.FAST_OUT_SLOW_IN;
 import static com.android.app.animation.Interpolators.ACCELERATE_DECELERATE;
 import static com.android.app.animation.Interpolators.DECELERATE_2;
 import static com.android.app.animation.Interpolators.EMPHASIZED_DECELERATE;
@@ -82,6 +83,7 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.LocusId;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BlendMode;
@@ -140,6 +142,7 @@ import com.android.launcher3.AbstractFloatingView;
 import com.android.launcher3.BuildConfig;
 import com.android.launcher3.DeviceProfile;
 import com.android.launcher3.Insettable;
+import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.MotionEventsUtils;
 import com.android.launcher3.PagedView;
 import com.android.launcher3.R;
@@ -1101,9 +1104,39 @@ public abstract class RecentsView<
         return true;
     }
 
+    // Recents layout style (Lunaris): how the cards either side of the centre scale and stack.
+    private static final float STACK_STYLE_FULLSCREEN_PROGRESS = 0.35f;
+    private boolean mEnableOverlap = false;
+    private String mRecentsStyle = "default";
+    private final RecentsStyle mTaskStyle = new RecentsStyle();
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener mRecentsStyleListener =
+            (prefs, key) -> {
+                if (LauncherPrefs.RECENTS_STYLE.getSharedPrefKey().equals(key)
+                        || LauncherPrefs.RECENTS_LAYOUT.getSharedPrefKey().equals(key)
+                        || LauncherPrefs.RECENTS_MINI.getSharedPrefKey().equals(key)) {
+                    updateOverlapState();
+                    resetTaskVisuals();
+                    updatePageOffsets();
+                    requestLayout();
+                }
+            };
+
+    public void updateOverlapState() {
+        mRecentsStyle = LauncherPrefs.RECENTS_STYLE.get(getContext());
+        // The styles shape the plain carousel; the Samsung layouts bring their own transforms.
+        mEnableOverlap = !mRecentsStyle.equals("default")
+                && TaskChangerView.LAYOUT_CAROUSEL.equals(
+                        LauncherPrefs.RECENTS_LAYOUT.get(getContext()))
+                && !LauncherPrefs.RECENTS_MINI.get(getContext());
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        updateOverlapState();
+        LauncherPrefs.getPrefs(getContext())
+                .registerOnSharedPreferenceChangeListener(mRecentsStyleListener);
         updateTaskStackListenerState();
         if (!enableLowResThumbnailPreloading()) {
             mRecentsModel.getThumbnailCache().getHighResLoadingState().addCallback(this);
@@ -1127,6 +1160,8 @@ public abstract class RecentsView<
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        LauncherPrefs.getPrefs(getContext())
+                .unregisterOnSharedPreferenceChangeListener(mRecentsStyleListener);
 
         updateTaskStackListenerState();
         if (!enableLowResThumbnailPreloading()) {
@@ -1381,6 +1416,9 @@ public abstract class RecentsView<
     }
 
     public boolean isTaskViewVisible(TaskView tv) {
+        if (isStackRecentsStyleActive()) {
+            return isStackTaskWithinBounds(tv);
+        }
         if (showAsGrid()) {
             int screenStart = getPagedOrientationHandler().getPrimaryScroll(this);
             int screenEnd = screenStart + getPagedOrientationHandler().getMeasuredSize(this);
@@ -1389,6 +1427,15 @@ public abstract class RecentsView<
             // For now, just check if it's the active task or an adjacent task
             return Math.abs(indexOfChild(tv) - getNextPage()) <= 1;
         }
+    }
+
+    /** Whether a stacked card shows on screen, after its style scale and translation. */
+    boolean isStackTaskWithinBounds(TaskView taskView) {
+        mTempRectF.set(0f, 0f, taskView.getWidth(), taskView.getHeight());
+        taskView.getMatrix().mapRect(mTempRectF);
+        mTempRectF.offset(taskView.getLeft() - getScrollX(), taskView.getTop() - getScrollY());
+        return mTempRectF.right > 0f && mTempRectF.left < getWidth()
+                && mTempRectF.bottom > 0f && mTempRectF.top < getHeight();
     }
 
     public boolean isTaskViewFullyVisible(TaskView tv) {
@@ -2100,6 +2147,7 @@ public abstract class RecentsView<
             simulator.taskSecondaryTranslation.value = 0;
             simulator.fullScreenProgress.value = 0;
             simulator.recentsViewScale.value = 1;
+            simulator.setRecentsStyleTransform(1f, 0f);
         });
         // Reapply runningTask related attributes as they might have been reset by
         // resetViewTransforms().
@@ -2107,6 +2155,7 @@ public abstract class RecentsView<
         applyAttachAlpha();
 
         updateCurveProperties();
+        doScrollScale();
         // Update the set of visible task's data
         loadVisibleTaskData();
         setTaskModalness(0);
@@ -2125,6 +2174,13 @@ public abstract class RecentsView<
         mActionsView.getFullscreenAlpha().updateValue(alpha);
         if (mMemInfoView != null) {
             mMemInfoView.setAlpha(MemInfoView.ALPHA_FS_PROGRESS, alpha);
+        }
+
+        if (mEnableOverlap) {
+            updatePageOffsets();
+            if (fullscreenProgress == 0f) {
+                loadVisibleTaskData();
+            }
         }
     }
 
@@ -2854,6 +2910,12 @@ public abstract class RecentsView<
         }
 
         mCurrentGestureEndTarget = null;
+
+        if (mEnableOverlap && mEnableDrawingLiveTile) {
+            switchToScreenshot(
+                    () -> finishRecentsAnimation(true /* toRecents */, false /* shouldPip */,
+                            null));
+        }
     }
 
     /**
@@ -4085,6 +4147,29 @@ public abstract class RecentsView<
             }
         }
         updateCurveProperties();
+        doScrollScale();
+        if (mEnableOverlap && mEnableDrawingLiveTile && mRemoteTargetHandles != null) {
+            redrawLiveTile();
+        }
+    }
+
+    private boolean isCustomRecentsStyleActive() {
+        return mEnableOverlap && !showAsGrid();
+    }
+
+    public boolean isStackRecentsStyleActive() {
+        return isCustomRecentsStyleActive() && (mRecentsStyle.equals("staple")
+                || mRecentsStyle.equals("ios") || mRecentsStyle.equals("oxygen"));
+    }
+
+    private float getStackStyleOverlapFactor() {
+        if (!isCustomRecentsStyleActive()
+                || mFullscreenProgress >= STACK_STYLE_FULLSCREEN_PROGRESS) {
+            return 0f;
+        }
+        float stackProgress = Utilities.boundToRange(
+                1f - (mFullscreenProgress / STACK_STYLE_FULLSCREEN_PROGRESS), 0f, 1f);
+        return FAST_OUT_SLOW_IN.getInterpolation(stackProgress);
     }
 
     /**
@@ -5849,6 +5934,90 @@ public abstract class RecentsView<
     protected void onScrollChanged(int l, int t, int oldl, int oldt) {
         super.onScrollChanged(l, t, oldl, oldt);
         dispatchScrollChanged();
+        if (mEnableOverlap) {
+            updatePageOffsets();
+        }
+    }
+
+    private void doScrollScale() {
+        if (!mEnableOverlap) {
+            return;
+        }
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof TaskView taskView) {
+                updateTaskRecentsStyle(taskView, i);
+            }
+        }
+    }
+
+    void updateTaskRecentsStyle(TaskView taskView) {
+        if (mEnableOverlap) {
+            updateTaskRecentsStyle(taskView, indexOfChild(taskView));
+        }
+    }
+
+    private void updateTaskRecentsStyle(TaskView taskView, int index) {
+        if (!isCustomRecentsStyleActive() && taskView.getRecentsScale() == 1f
+                && taskView.getRecentsPrimaryTranslation() == 0f) {
+            return;
+        }
+        RecentsPagedOrientationHandler orientation = getPagedOrientationHandler();
+        float progress = getStackStyleOverlapFactor();
+        boolean hasScroll = isPageScrollsInitialized()
+                && index >= 0 && index < mPageScrolls.length;
+        float distance = hasScroll
+                ? mPageScrolls[index] - orientation.getPrimaryScroll(this)
+                        + taskView.getPrimaryDismissTranslationProperty().get(taskView)
+                : 0f;
+        mTaskStyle.update(mRecentsStyle, distance, orientation.getPrimarySize(taskView),
+                mPageSpacing, hasScroll ? progress : 0f, mIsRtl);
+        taskView.setRecentsScale(mTaskStyle.scale);
+        taskView.setRecentsTranslation(mTaskStyle.translation);
+        taskView.setTranslationZ(mTaskStyle.elevation);
+        taskView.setRecentsDim(mTaskStyle.dim);
+        updateLiveTileRecentsStyle(taskView);
+    }
+
+    /** Applies the style of the card under the live tile to the app window it stands for. */
+    public void updateRecentsStyle(RemoteTargetHandle handle) {
+        TaskViewSimulator simulator = handle.getTaskViewSimulator();
+        simulator.setRecentsStyleTransform(1f, 0f);
+        if (!isCustomRecentsStyleActive()) {
+            return;
+        }
+        RemoteAnimationTargets targets = handle.getTransformParams().getTargetSet();
+        if (targets == null) {
+            return;
+        }
+        for (TaskView taskView : getTaskViews()) {
+            for (int taskId : taskView.getTaskIds()) {
+                if (targets.findTask(taskId) != null) {
+                    updateTaskRecentsStyle(taskView);
+                    simulator.setRecentsStyleTransform(
+                            taskView.getRecentsScale(), taskView.getRecentsPrimaryTranslation());
+                    return;
+                }
+            }
+        }
+    }
+
+    private void updateLiveTileRecentsStyle(TaskView taskView) {
+        if (mRemoteTargetHandles == null) {
+            return;
+        }
+        for (RemoteTargetHandle handle : mRemoteTargetHandles) {
+            RemoteAnimationTargets targets = handle.getTransformParams().getTargetSet();
+            if (targets == null) {
+                continue;
+            }
+            for (int taskId : taskView.getTaskIds()) {
+                if (targets.findTask(taskId) != null) {
+                    handle.getTaskViewSimulator().setRecentsStyleTransform(
+                            taskView.getRecentsScale(), taskView.getRecentsPrimaryTranslation());
+                    break;
+                }
+            }
+        }
     }
 
     /**

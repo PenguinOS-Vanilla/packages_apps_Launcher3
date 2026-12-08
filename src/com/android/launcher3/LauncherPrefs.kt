@@ -327,6 +327,7 @@ constructor(@ApplicationContext private val encryptedContext: Context) {
         @JvmField val RECENTS_OPACITY = backedUpItem("pref_recents_opacity", 40)
         @JvmField val RECENTS_SCREENSHOT = backedUpItem("pref_recents_screenshot", true)
         @JvmField val RECENTS_LAYOUT = backedUpItem("pref_recents_layout", "carousel")
+        @JvmField val RECENTS_STYLE = backedUpItem("pref_recents_style", "default")
         @JvmField val RECENTS_MINI = backedUpItem("pref_recents_mini", false)
         @JvmField val RECENTS_CENTER_RUNNING = backedUpItem("pref_recents_center_running", true)
         @JvmField val RECENTS_APP_LABEL = backedUpItem("pref_recents_app_label", true)

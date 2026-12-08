@@ -385,6 +385,38 @@ constructor(
             applyScale()
         }
 
+    /** Scale from the Recents layout style, see RecentsStyle. */
+    var recentsScale = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            applyScale()
+        }
+
+    private var recentsTranslationX = 0f
+    private var recentsTranslationY = 0f
+    private var recentsDimAmount = 0f
+    private var colorTintAmount = 0f
+
+    val recentsPrimaryTranslation: Float
+        get() = pagedOrientationHandler.getPrimaryValue(recentsTranslationX, recentsTranslationY)
+
+    fun setRecentsTranslation(translation: Float) {
+        val x = pagedOrientationHandler.getPrimaryValue(translation, 0f)
+        val y = pagedOrientationHandler.getPrimaryValue(0f, translation)
+        if (recentsTranslationX == x && recentsTranslationY == y) return
+        recentsTranslationX = x
+        recentsTranslationY = y
+        applyTranslationX()
+        applyTranslationY()
+    }
+
+    fun setRecentsDim(amount: Float) {
+        if (recentsDimAmount == amount) return
+        recentsDimAmount = amount
+        applyTintAmount()
+    }
+
     var modalScale = 1f
         set(value) {
             field = value
@@ -401,12 +433,14 @@ constructor(
         set(value) {
             field = value
             applyTranslationX()
+            recentsView?.updateTaskRecentsStyle(this)
         }
 
     private var dismissTranslationY = 0f
         set(value) {
             field = value
             applyTranslationY()
+            recentsView?.updateTaskRecentsStyle(this)
         }
 
     private var taskOffsetTranslationX = 0f
@@ -1268,16 +1302,36 @@ constructor(
             }
         }
 
+    /**
+     * In a stacked Recents style the cards overlap, so a tap on a card that is not in front
+     * brings it forward first. Returns whether it did.
+     */
+    private fun snapToStackedTask(): Boolean {
+        val recents = recentsView ?: return false
+        if (!recents.isStackRecentsStyleActive) return false
+        val pageIndex = recents.indexOfChild(this)
+        if (
+            pageIndex < 0 ||
+                (this == recents.currentPageTaskView &&
+                    recents.isTaskInExpectedScrollPosition(this))
+        ) {
+            return false
+        }
+        recents.snapToPage(pageIndex)
+        return true
+    }
+
     protected fun setIcon(iconView: IconAppChipView, icon: Drawable?) {
         with(iconView) {
             if (icon != null) {
                 setDrawable(icon)
                 setOnClickListener {
-                    if (!confirmSecondSplitSelectApp()) {
+                    if (!confirmSecondSplitSelectApp() && !snapToStackedTask()) {
                         showTaskMenu(this)
                     }
                 }
                 setOnLongClickListener {
+                    if (snapToStackedTask()) return@setOnLongClickListener true
                     requestDisallowInterceptTouchEvent(true)
                     showTaskMenu(this)
                 }
@@ -1742,10 +1796,16 @@ constructor(
         // RecentsView's COLOR_TINT animates between 0 and 0.5f, we want to hide the app chip menu.
         val colorTintAlpha = Utilities.mapToRange(amount, 0f, 0.5f, 1f, 0f, Interpolators.LINEAR)
         getTaskIcons().forEach { (icon, _) -> icon.colorTintAlpha = colorTintAlpha }
+        colorTintAmount = amount
         taskContainers.forEach {
-            it.updateTintAmount(amount)
+            it.updateTintAmount(maxOf(amount, recentsDimAmount))
             it.digitalWellBeingToast?.setColorTint(tintColor, amount)
         }
+    }
+
+    /** Dims the snapshot by the stronger of the scrim tint and the Recents style depth. */
+    private fun applyTintAmount() {
+        taskContainers.forEach { it.updateTintAmount(maxOf(colorTintAmount, recentsDimAmount)) }
     }
 
     /**
@@ -1786,6 +1846,7 @@ constructor(
         val scale =
             persistentScale *
                 dismissScale *
+                recentsScale *
                 animateToIconScale *
                 Utilities.mapRange(modalness, 1f, modalScale)
         scaleX = scale
@@ -1796,6 +1857,7 @@ constructor(
     private fun applyTranslationX() {
         translationX =
             dismissTranslationX +
+                recentsTranslationX +
                 taskOffsetTranslationX +
                 taskResistanceTranslationX +
                 splitSelectTranslationX +
@@ -1808,6 +1870,7 @@ constructor(
     private fun applyTranslationY() {
         translationY =
             dismissTranslationY +
+                recentsTranslationY +
                 taskOffsetTranslationY +
                 taskResistanceTranslationY +
                 splitSelectTranslationY +
@@ -1888,6 +1951,9 @@ constructor(
             splitSelectTranslationY = 0f
         }
         dismissScale = 1f
+        recentsScale = 1f
+        setRecentsTranslation(0f)
+        setRecentsDim(0f)
         translationZ = 0f
         setIconVisibleForGesture(true)
         settledProgressDismiss = 1f

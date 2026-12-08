@@ -17,6 +17,15 @@
         android:key="task_changer_details_category"
         android:title="@string/task_changer_details_title">
 
+        <ListPreference
+            android:key="pref_recents_style"
+            android:title="@string/recents_style_title"
+            android:entries="@array/recents_styles_entries"
+            android:entryValues="@array/recents_styles_values"
+            android:defaultValue="default"
+            android:persistent="true"
+            android:summary="%s" />
+
         <SwitchPreferenceCompat
             android:key="pref_recents_mini"
             android:title="@string/task_changer_mini_title"
