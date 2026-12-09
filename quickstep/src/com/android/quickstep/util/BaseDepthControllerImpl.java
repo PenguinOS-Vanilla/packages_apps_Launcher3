@@ -26,6 +26,7 @@ import android.gui.EarlyWakeupInfo;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Trace;
+import android.provider.Settings;
 import android.util.FloatProperty;
 import android.util.Log;
 import android.view.SurfaceControl;
@@ -344,7 +345,11 @@ public class BaseDepthControllerImpl<
         SurfaceControl blurSurface = mBlurSurface != null ? mBlurSurface : mBaseSurface;
 
         int previousBlur = mCurrentBlur;
-        int newBlur = shouldBlur() ? (int) (blurAmount * mMaxBlurRadius) : 0;
+        int intensity = Settings.System.getInt(
+                mContainer.getContentResolver(), "blur_intensity", 100);
+        int newBlur = shouldBlur()
+                ? (int) (blurAmount * mMaxBlurRadius * Math.max(0, Math.min(intensity, 200)) / 100f)
+                : 0;
         int delta = Math.abs(newBlur - previousBlur);
         if (skipSimilarBlur && delta < Utilities.dpToPx(1) && newBlur != 0 && previousBlur != 0
                 && blurAmount != 1f) {
