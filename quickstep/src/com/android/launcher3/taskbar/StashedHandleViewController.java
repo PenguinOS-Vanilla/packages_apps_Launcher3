@@ -33,8 +33,6 @@ import android.content.res.Resources;
 import android.graphics.Outline;
 import android.graphics.Rect;
 import android.provider.Settings;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.UserHandle;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
@@ -124,7 +122,6 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
     private float mVerticalMaxShift;
     private float mHorizontalShiftStep;
     private float mVerticalShiftStep;
-    private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private boolean mBurnInProtectionEnabled;
     private long mBurnInShiftIntervalMs;
     private final LauncherPrefChangeListener mBurnInPrefListener;
@@ -665,7 +662,7 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
         mBurnInTimer.schedule(new TimerTask() {
             @Override
             public void run() {
-                mUiHandler.post(() -> shiftHandle());
+                mStashedHandleView.post(() -> shiftHandle());
             }
         }, 0, mBurnInShiftIntervalMs);
     }
