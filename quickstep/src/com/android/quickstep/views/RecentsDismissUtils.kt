@@ -18,6 +18,8 @@ package com.android.quickstep.views
 
 import android.animation.AnimatorSet
 import android.app.ActivityTaskManager.INVALID_TASK_ID
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import androidx.core.animation.addListener
@@ -333,10 +335,24 @@ constructor(
 
     /** Dismisses all */
     fun dismissAllTasks() {
+        // Tasks locked from the task menu stay in recents (RecentTasks skips them too).
+        val locked =
+            Settings.System.getStringForUser(
+                    recentsView.context.contentResolver,
+                    Settings.System.RECENTS_LOCKED_TASKS,
+                    UserHandle.USER_CURRENT,
+                )
+                ?.split(",")
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                .orEmpty()
         val allDismissSprings =
             recentsView.mUtils.taskViews
                 .reversed()
                 .filter { taskView -> recentsView.isTaskViewVisible(taskView) }
+                .filter { taskView ->
+                    taskView.taskContainers.none { it.task.topComponent.packageName in locked }
+                }
                 .mapNotNull { createDismissedTaskViewSpringAnimation(it) }
         SpringSet(SpringAnimation(FloatValueHolder()).setSpring(SpringForce(1f)))
             .playTogether(allDismissSprings)
