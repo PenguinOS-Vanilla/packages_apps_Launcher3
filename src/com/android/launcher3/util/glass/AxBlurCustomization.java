@@ -77,6 +77,7 @@ public final class AxBlurCustomization {
     private static AxBlurCustomization sInstance;
 
     private final Context mContext;
+    private final boolean mCanObserveConfiguration;
     private final ContentResolver mResolver;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ArraySet<Runnable> mListeners = new ArraySet<>();
@@ -103,8 +104,11 @@ public final class AxBlurCustomization {
     private float mDensity;
 
     private AxBlurCustomization(Context context) {
-        mContext = context.getApplicationContext() != null
-                ? context.getApplicationContext() : context;
+        Context app = context.getApplicationContext();
+        mContext = app != null ? app : context;
+        // Context#registerComponentCallbacks forwards to the application context, which a bare
+        // package context does not have.
+        mCanObserveConfiguration = mContext.getApplicationContext() != null;
         mResolver = mContext.getContentResolver();
         mState = readState();
         mResolvedTint = mState.resolveTint(mContext, 0);
@@ -131,7 +135,9 @@ public final class AxBlurCustomization {
             for (String key : KEYS) {
                 mResolver.registerContentObserver(Settings.Global.getUriFor(key), false, mObserver);
             }
-            mContext.registerComponentCallbacks(mConfigurationListener);
+            if (mCanObserveConfiguration) {
+                mContext.registerComponentCallbacks(mConfigurationListener);
+            }
             mState = readState();
             mResolvedTint = mState.resolveTint(mContext, 0);
             mDensity = mContext.getResources().getDisplayMetrics().density;
@@ -149,7 +155,9 @@ public final class AxBlurCustomization {
         if (!mListeners.remove(listener) || !mListeners.isEmpty()) return;
         mObserving = false;
         mResolver.unregisterContentObserver(mObserver);
-        mContext.unregisterComponentCallbacks(mConfigurationListener);
+        if (mCanObserveConfiguration) {
+            mContext.unregisterComponentCallbacks(mConfigurationListener);
+        }
         mHandler.removeCallbacks(mRefresh);
     }
 
