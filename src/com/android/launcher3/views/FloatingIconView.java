@@ -153,6 +153,11 @@ public class FloatingIconView extends FrameLayout implements
         super.onDetachedFromWindow();
     }
 
+    /** Sets the colour of the app window the icon morphs from or into. */
+    public void setSplashBackgroundColor(int color) {
+        mClipIconView.setSplashBackgroundColor(color);
+    }
+
     /**
      * Positions this view to match the size and location of {@code rect}.
      */

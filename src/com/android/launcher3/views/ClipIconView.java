@@ -79,6 +79,8 @@ public class ClipIconView extends View implements ClipPathView {
 
     private @Nullable Drawable mForeground;
     private @Nullable Drawable mBackground;
+    private @Nullable ColorDrawable mSplashBackground;
+    private float mSplashAmount = 1f;
     private ShapeDelegate mCurrentShape;
 
     private boolean mIsAdaptiveIcon = false;
@@ -205,6 +207,12 @@ public class ClipIconView extends View implements ClipPathView {
 
         float shapeRevealProgress = boundToRange(mapToRange(max(shapeProgressStart, progress),
                 shapeProgressStart, 1f, 0, toMax, LINEAR), 0, 1);
+
+        // On open the splash colour covers the icon background while it is window sized and
+        // gives way to the real icon background as it shrinks. Closing has no reliable window
+        // colour (the task's declared background is often white under dark content), so the icon
+        // keeps its own background there.
+        mSplashAmount = isOpening ? boundToRange(progress / 0.3f, 0f, 1f) : 0f;
 
         if (mIsMultiSpanSuperIcon) {
             mOutline.set(0, 0, Math.round(rect.width() / scale), Math.round(rect.height() / scale));
@@ -438,6 +446,11 @@ public class ClipIconView extends View implements ClipPathView {
         invalidate();
     }
 
+    void setSplashBackgroundColor(int color) {
+        mSplashBackground = new ColorDrawable(color | 0xFF000000);
+        invalidate();
+    }
+
     @Override
     public void draw(Canvas canvas) {
         int count1 = canvas.save();
@@ -447,6 +460,11 @@ public class ClipIconView extends View implements ClipPathView {
         int count2 = canvas.save();
         if (mBackground != null) {
             mBackground.draw(canvas);
+            if (mSplashBackground != null && !mIsMultiSpanSuperIcon && mSplashAmount > 0f) {
+                mSplashBackground.setBounds(mBackground.getBounds());
+                mSplashBackground.setAlpha(Math.round(mSplashAmount * 255));
+                mSplashBackground.draw(canvas);
+            }
         }
         if (mIsMultiSpanSuperIcon && mSuperIconSourceView != null) {
             if (mForegroundAlpha > 0) {
@@ -501,6 +519,7 @@ public class ClipIconView extends View implements ClipPathView {
         mSuperIconSourceView = null;
         mForeground = null;
         mBackground = null;
+        mSplashBackground = null;
         mClipPath = null;
         mFinalDrawableBounds.setEmpty();
         if (mRevealAnimator != null) {

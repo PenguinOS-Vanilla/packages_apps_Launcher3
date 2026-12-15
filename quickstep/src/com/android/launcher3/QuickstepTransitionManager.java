@@ -1250,14 +1250,21 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
         int[] dragLayerBounds = new int[2];
         mDragLayer.getLocationOnScreen(dragLayerBounds);
 
-        final boolean hasSplashScreen = ENABLE_SHELL_STARTING_SURFACE
-                && mStartingWindowListener.consumeTaskLaunchInfo(
-                        openingSurfaces.getFirstSurfaceTaskId()).windowType
-                            == STARTING_WINDOW_TYPE_SPLASH_SCREEN;
+        boolean hasSplashScreen = false;
+        if (ENABLE_SHELL_STARTING_SURFACE) {
+            StartingWindowListener.TaskLaunchInfo startingWindow =
+                    mStartingWindowListener.consumeTaskLaunchInfo(
+                            openingSurfaces.getFirstSurfaceTaskId());
+            hasSplashScreen = startingWindow.windowType == STARTING_WINDOW_TYPE_SPLASH_SCREEN;
+            if (hasSplashScreen && startingWindow.backgroundColor != 0) {
+                floatingView.setSplashBackgroundColor(startingWindow.backgroundColor);
+            }
+        }
+        final boolean showSplashScreen = hasSplashScreen;
 
         AnimOpenProperties prop = new AnimOpenProperties(mLauncher.getResources(),
                 windowTargetBounds, launcherIconBounds, v, dragLayerBounds[0], dragLayerBounds[1],
-                hasSplashScreen, floatingView.isDifferentFromAppIcon());
+                showSplashScreen, floatingView.isDifferentFromAppIcon());
         int left = prop.cropCenterXStart - prop.cropWidthStart / 2;
         int top = prop.cropCenterYStart - prop.cropHeightStart / 2;
         int right = left + prop.cropWidthStart;
@@ -1288,6 +1295,22 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                     Settings.Secure.putInt(mLauncher.getContentResolver(),
                             LAUNCHER_TASKBAR_EDUCATION_SHOWING, 1);
                 }
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                // Cut short (e.g. swipe home mid launch): drop the icon-sized radius, shadow and
+                // fade, or the full size window keeps them and is drawn as an oval.
+                SurfaceTransaction transaction = new SurfaceTransaction();
+                for (AnimatedSurface surface : appSurfaces) {
+                    if (AnimatedSurfaceUtils.isOpening(surface)) {
+                        transaction.forSurface(surface.leash)
+                                .setCornerRadius(0f)
+                                .setShadowRadius(0f)
+                                .setAlpha(1f);
+                    }
+                }
+                surfaceApplier.scheduleApply(transaction);
             }
 
             @Override
@@ -1375,7 +1398,7 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
 
                     AnimOpenProperties prop = new AnimOpenProperties(mLauncher.getResources(),
                             windowTargetBounds, launcherIconBounds, v,
-                            dragLayerBounds[0], dragLayerBounds[1], hasSplashScreen,
+                            dragLayerBounds[0], dragLayerBounds[1], showSplashScreen,
                             floatingView.isDifferentFromAppIcon());
                     mCropRectCenterY = new FloatProp(prop.cropCenterYStart, prop.cropCenterYEnd);
                     mCropRectHeight = new FloatProp(prop.cropHeightStart, prop.cropHeightEnd);
@@ -1450,7 +1473,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
                                     Math.round(tmpRectF.height() / scale)));
                     windowTransX0 = tmpRectF.left - crop.left * scale;
                     windowTransY0 = tmpRectF.top - crop.top * scale;
-                    iconRadius = cosOpenRadius(launcherIconBounds, mCosProgress.value);
+                    // Keep the corners in proportion while the window is small, or it reads as
+                    // an oval rather than a rounded window.
+                    iconRadius = Math.min(cosOpenRadius(launcherIconBounds, mCosProgress.value),
+                            0.25f * Math.min(tmpRectF.width(), tmpRectF.height()));
                     windowRadius = iconRadius / scale;
                     floatingIconBounds.set(tmpRectF);
                     floatingIconBounds.offset(-dragLayerBounds[0], -dragLayerBounds[1]);

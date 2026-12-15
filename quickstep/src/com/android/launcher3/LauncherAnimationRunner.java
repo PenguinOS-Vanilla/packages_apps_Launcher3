@@ -134,6 +134,7 @@ public class LauncherAnimationRunner extends RemoteAnimationRunnerCompat {
         private final Runnable mASyncFinishRunnable;
 
         private Runnable mOnCompleteCallback;
+        private AnimatorSet mAnimation;
         private boolean mFinished = false;
         private boolean mInitialized = false;
 
@@ -145,6 +146,14 @@ public class LauncherAnimationRunner extends RemoteAnimationRunnerCompat {
         @UiThread
         private void finish() {
             if (!mFinished) {
+                mFinished = true;
+                // Stop a still running animation so it stops updating surfaces the system
+                // has already taken back.
+                AnimatorSet animation = mAnimation;
+                mAnimation = null;
+                if (animation != null) {
+                    animation.cancel();
+                }
                 mSyncFinishRunnable.run();
                 UI_HELPER_EXECUTOR.execute(() -> {
                     mASyncFinishRunnable.run();
@@ -152,7 +161,6 @@ public class LauncherAnimationRunner extends RemoteAnimationRunnerCompat {
                         MAIN_EXECUTOR.execute(mOnCompleteCallback);
                     }
                 });
-                mFinished = true;
             }
         }
 
@@ -188,9 +196,11 @@ public class LauncherAnimationRunner extends RemoteAnimationRunnerCompat {
                 animation.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
+                        mAnimation = null;
                         finish();
                     }
                 });
+                mAnimation = animation;
                 if (skipFirstFrame) {
                     // Because t=0 has the app icon in its original spot, we can skip the
                     // first frame and have the same movement one frame earlier.
