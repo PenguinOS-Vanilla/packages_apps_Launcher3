@@ -1329,7 +1329,7 @@ public abstract class RecentsView<
 
         TransformParams params = mRemoteTargetHandles[0].getTransformParams();
         RemoteAnimationTargets targets = params.getTargetSet();
-        if (targets != null && targets.findTask(taskId) != null) {
+        if (targets != null && targets.containsTask(taskId)) {
             launchSideTaskInLiveTileMode(taskId, targets.apps, targets.wallpapers,
                     targets.nonApps, /* transitionInfo= */ null);
         }
@@ -5991,7 +5991,7 @@ public abstract class RecentsView<
         }
         for (TaskView taskView : getTaskViews()) {
             for (int taskId : taskView.getTaskIds()) {
-                if (targets.findTask(taskId) != null) {
+                if (targets.containsTask(taskId)) {
                     updateTaskRecentsStyle(taskView);
                     simulator.setRecentsStyleTransform(
                             taskView.getRecentsScale(), taskView.getRecentsPrimaryTranslation());
@@ -6011,7 +6011,7 @@ public abstract class RecentsView<
                 continue;
             }
             for (int taskId : taskView.getTaskIds()) {
-                if (targets.findTask(taskId) != null) {
+                if (targets.containsTask(taskId)) {
                     handle.getTaskViewSimulator().setRecentsStyleTransform(
                             taskView.getRecentsScale(), taskView.getRecentsPrimaryTranslation());
                     break;

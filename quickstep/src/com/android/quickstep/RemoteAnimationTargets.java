@@ -79,13 +79,24 @@ public class RemoteAnimationTargets {
     }
 
     public RemoteAnimationTarget findTask(int taskId) {
+        RemoteAnimationTarget target = findTaskOrNull(taskId);
+        if (target == null) {
+            Log.e(TAG, "taskId: " + taskId + " not found. apps contains: "
+                    + Arrays.stream(apps).map(app -> app.taskId).toList());
+        }
+        return target;
+    }
+
+    public boolean containsTask(int taskId) {
+        return findTaskOrNull(taskId) != null;
+    }
+
+    private RemoteAnimationTarget findTaskOrNull(int taskId) {
         for (RemoteAnimationTarget target : apps) {
             if (target.taskId == taskId) {
                 return target;
             }
         }
-        Log.e(TAG, "taskId: " + taskId + " not found. apps contains: "
-                + Arrays.stream(apps).map(target -> target.taskId).toList());
         return null;
     }
 
