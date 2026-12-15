@@ -147,9 +147,10 @@ open class RecentsAtomicAnimationFactory<CONTAINER, STATE_TYPE : BaseState<STATE
         config.setInterpolator(ANIM_WORKSPACE_FADE, ACCELERATE)
 
         if (DisplayController.getNavigationMode(container).hasGestures && overview.hasTaskViews()) {
-            // Overview is going offscreen, so keep it at its current scale and opacity.
+            // Overview is going offscreen, so keep it at its current scale. A quick flick barely
+            // moves the cards, so fade them out early instead of holding them until the last frame.
             config.setInterpolator(ANIM_OVERVIEW_SCALE, FINAL_FRAME)
-            config.setInterpolator(ANIM_OVERVIEW_FADE, FINAL_FRAME)
+            config.setInterpolator(ANIM_OVERVIEW_FADE, clampToProgress(DECELERATE, 0f, 0.4f))
             config.setInterpolator(
                 ANIM_OVERVIEW_TRANSLATE_X,
                 if (fromState == OVERVIEW_SPLIT_SELECT) EMPHASIZED_DECELERATE
