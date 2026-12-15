@@ -93,8 +93,13 @@ class LauncherDepthController(
                     if (cosContent) Shader.TileMode.CLAMP else Shader.TileMode.DECAL,
                 ) // If blur is not desired, clear the blur effect from the depth targets.
             else null
-        // The dock blurs with home behind the app drawer, fading out inside its margin.
-        val hotseatBlurEffect = if (cosContent && !stateBlursWorkspace) null else blurEffect
+        // The dock blurs with home behind the app drawer, fading out inside its margin. On phones
+        // it also blurs with home while an app opens or closes, as on ColorOS; large screens keep
+        // it sharp because the taskbar stands in for it during the flight.
+        val hotseatBlurEffect =
+            if (cosContent && !stateBlursWorkspace &&
+                launcher.deviceProfile.deviceProperties.isLargeScreen) null
+            else blurEffect
         val fullRadius =
             if (cosContent) {
                 minOf(

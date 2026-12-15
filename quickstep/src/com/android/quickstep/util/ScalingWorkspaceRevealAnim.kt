@@ -126,6 +126,7 @@ constructor(
 
         val workspace = launcher.workspace
         val hotseat = launcher.hotseat
+        val scaleDock = !cos || !launcher.deviceProfile.deviceProperties.isLargeScreen
 
         // Make sure the starting state is right for the animation.
         val setupConfig = StateAnimationConfig()
@@ -162,15 +163,16 @@ constructor(
             MAX_SIZE,
             if (cos) COS_BLUR_INTERPOLATOR else SCALE_INTERPOLATOR,
         )
-        // ColorOS leaves the dock at its size; scaling it also makes the taskbar, which stands in
-        // for the dock during the flight on large screens, land on smaller icons that then jump.
-        if (!cos) {
+        // On large screens the dock keeps its size: scaling it would make the taskbar, which stands
+        // in for the dock during the flight, land on smaller icons that then jump. Phones zoom the
+        // dock back in with home as ColorOS does.
+        if (scaleDock) {
             animation.addFloat(
                 hotseat,
                 HOTSEAT_SCALE_PROPERTY_FACTORY[SCALE_INDEX_WORKSPACE_STATE],
                 fromSize,
                 MAX_SIZE,
-                SCALE_INTERPOLATOR,
+                if (cos) COS_BLUR_INTERPOLATOR else SCALE_INTERPOLATOR,
             )
         }
 
@@ -281,7 +283,7 @@ constructor(
         val originalTarget = RectF(windowTargetRect)
         animation.addOnFrameListener {
             // An icon in the unscaled dock stays where it is.
-            if (cos && hotseatTarget) return@addOnFrameListener
+            if (!scaleDock && hotseatTarget) return@addOnFrameListener
             val transformed = RectF(originalTarget)
 
             // First we scale down using the same pivot as the workspace scale, so we find the
