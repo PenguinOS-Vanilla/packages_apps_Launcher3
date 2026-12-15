@@ -31,9 +31,11 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Point;
@@ -247,6 +249,10 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
     };
 
     private boolean mRequestedTextVisible = true;
+    // A big folder's name sits on its frosted panel, where the wallpaper's dark-text hint does
+    // not apply, so it is always white there.
+    private static final ColorStateList BIG_FOLDER_LABEL_COLOR = ColorStateList.valueOf(Color.WHITE);
+    private ColorStateList mLabelColors;
     private boolean mFolderOpen;
 
     public boolean shouldShowFolderName() {
@@ -1470,9 +1476,11 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
             // it with a stale margin left it overhanging the tile and clipped away).
             positionBigFolderLabel(MeasureSpec.getSize(widthMeasureSpec),
                     MeasureSpec.getSize(heightMeasureSpec));
+            updateLabelColor(true);
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             return;
         }
+        updateLabelColor(false);
         if (mFolderName != null
                 && mFolderName.getLayoutParams() instanceof FrameLayout.LayoutParams nameLp) {
             // Undo any edge shift left over from when this was a big folder.
@@ -1518,6 +1526,17 @@ public class FolderIcon extends FrameLayout implements FloatingIconViewCompanion
         int shift = mLargeFolderPreview.getHorizontalShift();
         lp.leftMargin = Math.max(0, shift * 2);
         lp.rightMargin = Math.max(0, -shift * 2);
+    }
+
+    private void updateLabelColor(boolean bigFolder) {
+        if (mFolderName == null) return;
+        ColorStateList current = mFolderName.getTextColors();
+        if (current != BIG_FOLDER_LABEL_COLOR) mLabelColors = current;
+        // The drawer's category tiles sit on the apps sheet, so they keep the sheet's text color.
+        boolean white = bigFolder
+                && mFolderName.getIconDisplay() != BubbleTextView.DISPLAY_ALL_APPS;
+        ColorStateList wanted = white ? BIG_FOLDER_LABEL_COLOR : mLabelColors;
+        if (wanted != null && current != wanted) mFolderName.setTextColor(wanted);
     }
 
     /** Sets the visibility of the icon's title text */

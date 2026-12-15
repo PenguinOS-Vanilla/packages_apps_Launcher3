@@ -39,9 +39,11 @@ import android.animation.AnimatorSet;
 import android.annotation.SuppressLint;
 import android.appwidget.AppWidgetHostView;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -355,6 +357,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         mFooter = findViewById(R.id.folder_footer);
         mFooterHeight = dp.getFolderProfile().getFooterHeightPx();
         mFolderName = findViewById(R.id.folder_name);
+        mDefaultTitleColors = mFolderName.getTextColors();
+        mDefaultTitleHintColors = mFolderName.getHintTextColors();
         mFolderName.setTypeface(Typeface.create("google-sans-flex", Typeface.NORMAL));
         mFolderName.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                 dp.getFolderProfile().getLabelTextSizePx());
@@ -2061,8 +2065,10 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
             int count = canvas.save();
             canvas.clipPath(mClipPath.getPath());
 
-            if (!drawBackdropPanel(canvas, mClipPath.getBounds(),
-                    mClipPath.getCornerRadius(), mClipPath.getPath())) {
+            boolean backdrop = drawBackdropPanel(canvas, mClipPath.getBounds(),
+                    mClipPath.getCornerRadius(), mClipPath.getPath());
+            updateTitleColors(backdrop);
+            if (!backdrop) {
                 mBlurBackgroundHelper.drawFolderBlur(canvas, mClipPath, this);
                 drawGlassBackground(canvas, mClipPath.getBounds(), mClipPath.getCornerRadius(),
                         mClipPath.getPath());
@@ -2079,7 +2085,10 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
             }
         } else {
             mGlassBounds.set(mBackground.getBounds());
-            if (!drawBackdropPanel(canvas, mGlassBounds, mBackground.getCornerRadius(), null)) {
+            boolean backdrop = drawBackdropPanel(canvas, mGlassBounds,
+                    mBackground.getCornerRadius(), null);
+            updateTitleColors(backdrop);
+            if (!backdrop) {
                 mBlurBackgroundHelper.drawFolderBlur(canvas, null, this);
                 drawGlassBackground(canvas, mGlassBounds, mBackground.getCornerRadius(), null);
             }
@@ -2089,6 +2098,24 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     }
 
     private final RectF mGlassBounds = new RectF();
+
+    // On the blurred wallpaper panel the theme's dark light-mode text has no contrast, so the
+    // title is white there, like the big folder tile's label.
+    private static final ColorStateList BACKDROP_TITLE_COLORS = ColorStateList.valueOf(Color.WHITE);
+    private static final ColorStateList BACKDROP_HINT_COLORS =
+            ColorStateList.valueOf(0xB3FFFFFF);
+    private ColorStateList mDefaultTitleColors;
+    private ColorStateList mDefaultTitleHintColors;
+
+    private void updateTitleColors(boolean backdrop) {
+        if (mFolderName == null || mDefaultTitleColors == null) return;
+        ColorStateList text = backdrop ? BACKDROP_TITLE_COLORS : mDefaultTitleColors;
+        ColorStateList hint = backdrop ? BACKDROP_HINT_COLORS : mDefaultTitleHintColors;
+        if (mFolderName.getTextColors() != text) mFolderName.setTextColor(text);
+        if (hint != null && mFolderName.getHintTextColors() != hint) {
+            mFolderName.setHintTextColor(hint);
+        }
+    }
 
     /** Same strength as the folder tile (PreviewBackground), so the panel and tile match. */
     private static final int BACKDROP_BLUR_DP = 20;
