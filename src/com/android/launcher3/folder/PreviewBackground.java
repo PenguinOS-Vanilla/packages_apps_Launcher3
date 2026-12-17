@@ -489,7 +489,7 @@ public class PreviewBackground extends DelegatedCellDrawing {
             drawShapeInBounds(canvas, bounds, mScale, mPaint);
         }
         drawShadow(canvas);
-        if (LiquidGlass.isEnabled(mContext)) {
+        if (LiquidGlass.isFolderGlass(mContext)) {
             mGlassBounds.set(bounds);
             getDrawnShapePath(mGlassPath);
             LiquidGlass.drawRim(canvas, mGlassBounds, getDrawnCornerRadius(), mGlassPath,
@@ -555,6 +555,7 @@ public class PreviewBackground extends DelegatedCellDrawing {
         }
         bounds.round(mGlassTileBounds);
         mGlassTile.setBounds(mGlassTileBounds);
+        mGlassTile.setBlurScale(LiquidGlass.blurScale(mContext));
         mGlassTile.setCornerRadius(getDrawnCornerRadius());
         mGlassTile.draw(canvas);
         return true;
@@ -575,7 +576,8 @@ public class PreviewBackground extends DelegatedCellDrawing {
         if (root == null || root == icon) return false;
         float density = mContext.getResources().getDisplayMetrics().density;
         Bitmap bitmap = WallpaperBackdrop.get(mContext).getBitmap(icon, root.getWidth(),
-                root.getHeight(), Math.round(FOLDER_GLASS_BLUR_DP * density));
+                root.getHeight(), Math.max(1, Math.round(FOLDER_GLASS_BLUR_DP * density
+                        * LiquidGlass.blurScale(mContext))));
         if (bitmap == null) return false;
         if (bitmap != mBackdropBitmap) {
             mBackdropBitmap = bitmap;

@@ -153,6 +153,14 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         popupContainer.getDescendantRectRelativeToSelf(overflowIcon, outPos)
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Wrap the icons into rows that fit the screen instead of one row running off it.
+        val insets = popupContainer.insets
+        (content as? OverflownAppsGrid)?.maxRowWidth =
+            popupContainer.width - insets.left - insets.right - paddingLeft - paddingRight
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun orientAboutObject() {
         super.orientAboutObject()
         // Center the popup horizontally to the overflow icon.
@@ -162,7 +170,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         val minX = insets.left.toFloat()
         val maxX = (dragLayerWidth - insets.right - measuredWidth).toFloat()
 
-        x = centeredX.coerceIn(minX, maxX)
+        x = if (maxX < minX) minX else centeredX.coerceIn(minX, maxX)
     }
 
     override fun addArrow() {

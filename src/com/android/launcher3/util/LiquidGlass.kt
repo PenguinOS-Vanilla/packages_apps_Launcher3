@@ -18,6 +18,13 @@ import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.LruCache
+import android.view.View
+import android.view.ViewGroup
+import com.android.launcher3.util.glass.AxBlurCustomization
+import com.android.launcher3.util.glass.AxBlurRimPainter
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Penguin Laboratory's Liquid Glass. SurfaceFlinger bends the wallpaper under the launcher's
@@ -35,6 +42,7 @@ object LiquidGlass {
             ?: synchronized(this) {
                 enabled
                     ?: run {
+                        ax(context)
                         val resolver = context.applicationContext.contentResolver
                         val read = { Settings.Secure.getInt(resolver, SETTING, 0) != 0 }
                         resolver.registerContentObserver(
@@ -43,6 +51,7 @@ object LiquidGlass {
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
                                     enabled = read()
+                                    notifyChanged()
                                 }
                             },
                         )
@@ -142,6 +151,7 @@ object LiquidGlass {
     @JvmStatic
     fun drawRim(canvas: Canvas, bounds: RectF, radius: Float, shape: Path?, density: Float, alpha: Float) {
         if (bounds.isEmpty || alpha <= 0f) return
+        if (drawEdgeHighlight(canvas, bounds, radius, shape, density, alpha)) return
         val path =
             shape
                 ?: rimPath.apply {
@@ -181,4 +191,113 @@ object LiquidGlass {
     }
 
     private fun white(alpha: Float) = (Math.round(alpha.coerceIn(0f, 1f) * 255f) shl 24) or 0xFFFFFF
+
+    /** Penguin Laboratory's glass on folders: their veil and lit rim under Liquid Glass. */
+    const val FOLDER_GLASS = "penguin_liquid_glass_folders"
+    /** The home search pill as glass; off gives it a plain fill. */
+    const val SEARCH_GLASS = "penguin_liquid_glass_search_pill"
+    /** The launcher blur of folders and the home search pill, in percent. */
+    const val SEARCH_BLUR = "penguin_liquid_glass_search_blur"
+
+    /** The launcher blur as a factor, 0 to 2, in tenths so each step does not make a new backdrop. */
+    @JvmStatic
+    fun blurScale(context: Context): Float =
+        Math.round(setting(context, SEARCH_BLUR, 100).coerceIn(0, 200) / 10f) / 10f
+
+    private val settings = ConcurrentHashMap<String, Int>()
+    private val listeners = CopyOnWriteArraySet<Runnable>()
+
+    /** A Secure int setting of Penguin Laboratory, kept up to date. */
+    @JvmStatic
+    fun setting(context: Context, key: String, def: Int): Int =
+        settings[key]
+            ?: synchronized(this) {
+                settings[key]
+                    ?: run {
+                        val resolver = context.applicationContext.contentResolver
+                        val read = { Settings.Secure.getInt(resolver, key, def) }
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(key),
+                            false,
+                            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                override fun onChange(selfChange: Boolean) {
+                                    settings[key] = read()
+                                    notifyChanged()
+                                }
+                            },
+                        )
+                        read().also { settings[key] = it }
+                    }
+            }
+
+    @JvmStatic
+    fun isFolderGlass(context: Context): Boolean =
+        isEnabled(context) && setting(context, FOLDER_GLASS, 1) != 0
+
+    /** Runs [listener] when a glass setting changes, so views drawn from them redraw. */
+    @JvmStatic fun addChangeListener(listener: Runnable) = listeners.add(listener)
+
+    @JvmStatic fun removeChangeListener(listener: Runnable) = listeners.remove(listener)
+
+    private fun notifyChanged() = listeners.forEach { it.run() }
+
+    /** Invalidates [view] and everything in it, for a glass setting that changed. */
+    @JvmStatic
+    fun invalidateAll(view: View) {
+        view.invalidate()
+        view.background?.invalidateSelf()
+        if (view is ViewGroup) for (i in 0 until view.childCount) invalidateAll(view.getChildAt(i))
+    }
+
+    // The blur tint and edge highlight (Settings.Global ax_blur_*).
+    @Volatile private var ax: AxBlurCustomization? = null
+    @Volatile private var tint = 0
+
+    @JvmStatic
+    fun ax(context: Context): AxBlurCustomization =
+        ax
+            ?: synchronized(this) {
+                ax
+                    ?: AxBlurCustomization.getInstance(context.applicationContext).also { custom ->
+                        ax = custom
+                        val app = context.applicationContext
+                        custom.addListener {
+                            tint = custom.state.resolveTint(app, 0)
+                            notifyChanged()
+                        }
+                    }
+            }
+
+    /** The blur tint to lay over glass, or 0. */
+    @JvmStatic fun tintColor(context: Context): Int = ax(context).let { tint }
+
+    // The edge highlight painter caches its rim per size, so each size keeps its own.
+    private val painters =
+        object : LruCache<Long, AxBlurRimPainter>(24) {
+            override fun create(key: Long) = AxBlurRimPainter()
+        }
+
+    /** Draws the blur edge highlight around [bounds] while it is on; returns whether it did. */
+    @JvmStatic
+    fun drawEdgeHighlight(
+        canvas: Canvas,
+        bounds: RectF,
+        radius: Float,
+        shape: Path?,
+        density: Float,
+        alpha: Float,
+    ): Boolean {
+        val rim = ax?.state?.rim ?: return false
+        if (!rim.enabled || bounds.isEmpty) return false
+        val key =
+            (Math.round(bounds.width()).toLong() shl 40) or
+                (Math.round(bounds.height()).toLong() shl 20) or
+                (Math.round(radius).toLong() shl 1) or
+                (if (shape != null) 1L else 0L)
+        painters.get(key)!!.draw(
+            canvas, rim, density, bounds.left, bounds.top, bounds.right, bounds.bottom,
+            radius, null, shape, Math.round(alpha.coerceIn(0f, 1f) * 255f), null,
+        )
+        return true
+    }
 }

@@ -21,7 +21,7 @@
     android:background="@drawable/popup_background"
     android:focusable="true">
 
-    <LinearLayout
+    <com.android.launcher3.taskbar.OverflownAppsGrid
         android:id="@+id/overflown_content"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

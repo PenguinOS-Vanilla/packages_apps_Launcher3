@@ -50,6 +50,7 @@ import com.android.launcher3.model.data.ItemInfo;
 import com.android.launcher3.model.data.LauncherAppWidgetInfo;
 import com.android.launcher3.pageindicators.PageIndicatorDotsWithArrows;
 import com.android.launcher3.util.HorizontalInsettableView;
+import com.android.launcher3.util.LiquidGlass;
 import com.android.launcher3.util.LauncherBindableItemsContainer.ItemOperator;
 import com.android.launcher3.util.MultiPropertyFactory;
 import com.android.launcher3.util.MultiPropertyFactory.MultiProperty;
@@ -118,6 +119,11 @@ public class Hotseat extends CellLayout implements Insettable {
     private PenguinDockGlass mSearchPillGlass;
     /** Glass of the large-screen Search pill that stands in the QSB slot; null otherwise. */
     private @Nullable PenguinDockGlass mQsbPillGlass;
+    /** Penguin Laboratory's glass settings changed: restyle the pills and redraw. */
+    private final Runnable mGlassChanged = () -> {
+        applySearchPillLook();
+        LiquidGlass.invalidateAll(getRootView());
+    };
     /** The optional hotseat background from Settings, drawn behind the dock row only. */
     private @Nullable Drawable mHotseatBackground;
     private int mHotseatBackgroundAlpha;
@@ -226,6 +232,30 @@ public class Hotseat extends CellLayout implements Insettable {
         this(context, null);
     }
 
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        LiquidGlass.addChangeListener(mGlassChanged);
+        applySearchPillLook();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        LiquidGlass.removeChangeListener(mGlassChanged);
+        super.onDetachedFromWindow();
+    }
+
+    private void applySearchPillLook() {
+        Context context = getContext();
+        boolean glass = LiquidGlass.setting(context, LiquidGlass.SEARCH_GLASS, 1) != 0;
+        float frost = LiquidGlass.blurScale(context);
+        for (PenguinDockGlass pill : new PenguinDockGlass[] {mSearchPillGlass, mQsbPillGlass}) {
+            if (pill == null) continue;
+            pill.setPlain(!glass);
+            pill.setBlurScale(frost);
+        }
+    }
+
     public Hotseat(Context context, AttributeSet attrs) {
         this(context, attrs, 0);
     }
@@ -269,6 +299,7 @@ public class Hotseat extends CellLayout implements Insettable {
             if (mActivity instanceof Launcher launcher) launcher.openSearchFromPill(v);
         });
         addView(mSearchPill);
+        applySearchPillLook();
 
         mIconsAlphaChannels = new MultiValueAlpha(getShortcutsAndWidgets(),
                 ALPHA_CHANNEL_CHANNELS_COUNT);

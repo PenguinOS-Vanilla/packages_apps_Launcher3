@@ -55,6 +55,8 @@ public final class PenguinDockGlass extends Drawable {
     private float cornerRadius = -1f;
     /** Blur radius in dp, or -1 for the dock's / Spotlight's. */
     private int blurDp = -1;
+    private float blurScale = 1f;
+    private boolean plain;
     /** Alpha of the owner and its parents, which the compositor blur does not see. */
     private float viewAlpha = 1f;
     private final ViewTreeObserver.OnPreDrawListener viewAlphaWatcher;
@@ -112,7 +114,7 @@ public final class PenguinDockGlass extends Drawable {
     private boolean drawBackdrop(Canvas canvas, float radius, float density) {
         View root = owner.getRootView();
         if (root == null || root == owner || root.getWidth() <= 0) return false;
-        int dp = blurDp >= 0 ? blurDp : searchPanel ? SEARCH_BLUR_DP : DOCK_BLUR_DP;
+        int dp = blurDp();
         Bitmap bitmap = com.android.launcher3.util.WallpaperBackdrop.get(owner.getContext())
                 .getBitmap(owner, root.getWidth(), root.getHeight(), Math.round(dp * density));
         if (bitmap == null) return false;
@@ -141,6 +143,21 @@ public final class PenguinDockGlass extends Drawable {
         if (getBounds().isEmpty()) return;
         float density = owner.getResources().getDisplayMetrics().density;
         float radius = radius(density);
+        if (plain) {
+            backdropActive = false;
+            if (blur != null) {
+                blur.setAlpha(0);
+                blur.setBounds(getBounds());
+                blur.draw(canvas);
+            }
+            rect.set(getBounds());
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(FALLBACK_FILL);
+            paint.setAlpha(colorAlpha(FALLBACK_FILL, alpha));
+            canvas.drawRoundRect(rect, radius, radius, paint);
+            drawRim(canvas, radius, density, 1f);
+            return;
+        }
         if (wallpaperBackdrop && drawBackdrop(canvas, radius, density)) {
             backdropActive = true;
             if (blur != null) {
@@ -255,8 +272,19 @@ public final class PenguinDockGlass extends Drawable {
     }
 
     private void drawRim(Canvas canvas, float radius, float density, float rimAlpha) {
-        if (rimAlpha <= 0f) return;
         rect.set(getBounds());
+        // The blur tint, washed over the glass.
+        int tint = LiquidGlass.tintColor(owner.getContext());
+        if (tint != 0) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(tint);
+            paint.setAlpha(colorAlpha(tint, alpha));
+            canvas.drawRoundRect(rect, radius, radius, paint);
+        }
+        if (LiquidGlass.drawEdgeHighlight(canvas, rect, radius, null, density, alpha / 255f)) {
+            return;
+        }
+        if (rimAlpha <= 0f) return;
         rect.inset(density * 0.25f, density * 0.25f);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(density * 0.5f);
@@ -275,7 +303,7 @@ public final class PenguinDockGlass extends Drawable {
         // Keep a hidden region while flat, a re-added one is misplaced for a frame.
         boolean track = live == 0f && alpha > 0 && viewAlpha > 0f;
         // Spotlight is a large reading panel, so it needs a stronger frost than the dock.
-        int dp = blurDp >= 0 ? blurDp : searchPanel ? SEARCH_BLUR_DP : DOCK_BLUR_DP;
+        int dp = blurDp();
         // SurfaceFlinger skips a region with no blur, and the navigator glass's rim lens with it.
         int blurRadius = track ? 1 : Math.max(navigator ? 1 : 0, Math.round(dp * density));
         int blurAlpha = track ? 1 : Math.round(alpha * live * viewAlpha);
@@ -318,6 +346,27 @@ public final class PenguinDockGlass extends Drawable {
         if (cornerRadius == radius) return;
         cornerRadius = radius;
         invalidateSelf();
+    }
+
+    private int blurDp() {
+        int dp = blurDp >= 0 ? blurDp : searchPanel ? SEARCH_BLUR_DP : DOCK_BLUR_DP;
+        return blurScale == 1f ? dp : Math.max(1, Math.round(dp * blurScale));
+    }
+
+    /** Scales this surface's frost, as Penguin Laboratory's search pill setting does. */
+    public void setBlurScale(float scale) {
+        if (blurScale == scale) return;
+        blurScale = scale;
+        updateBlurNow();
+        invalidateSelf();
+    }
+
+    /** A plain fill instead of glass. */
+    public void setPlain(boolean plain) {
+        if (this.plain == plain) return;
+        this.plain = plain;
+        invalidateSelf();
+        owner.invalidate();
     }
 
     /** Sets the frost in dp for this surface; -1 restores the dock's. */

@@ -2067,6 +2067,15 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
             new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private final Rect mDividerIconRect = new Rect();
 
+    private boolean isDividerDescendant(@Nullable View view) {
+        for (View v = view; v != null; ) {
+            if (!(v.getParent() instanceof View parent)) return false;
+            if (parent == this) return true;
+            v = parent;
+        }
+        return false;
+    }
+
     private float dividerIconCenter(View icon) {
         mDividerIconRect.set(0, 0, icon.getWidth(), icon.getHeight());
         offsetDescendantRectToMyCoords(icon, mDividerIconRect);
@@ -2098,6 +2107,15 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
                             : Math.max(pinnedEdge, centre);
                     hasPinned = true;
                 }
+            }
+            // The pinned overflow group ends the pinned section when it is shown.
+            // With the icon container, the overflow shown is the container's own view.
+            final View pinnedOverflow = mHotseatIconsContainer != null
+                    ? mHotseatIconsContainer.getOverflowView() : mTaskbarPinnedOverflowView;
+            if (isDividerDescendant(pinnedOverflow) && pinnedOverflow.getVisibility() == VISIBLE) {
+                float centre = dividerIconCenter(pinnedOverflow);
+                pinnedEdge = mIsRtl ? Math.min(pinnedEdge, centre) : Math.max(pinnedEdge, centre);
+                hasPinned = true;
             }
             // The recents overflow group starts the recent section when it is shown.
             if (mTaskbarRecentsOverflowView != null

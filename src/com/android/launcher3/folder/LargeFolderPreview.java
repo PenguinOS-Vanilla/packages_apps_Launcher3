@@ -404,7 +404,7 @@ public class LargeFolderPreview {
         float radius = mPanelRect.width() * 0.16f;
         canvas.drawRoundRect(mPanelRect, radius, radius, mPanelPaint);
         canvas.drawRoundRect(mPanelRect, radius, radius, mPanelStrokePaint);
-        if (LiquidGlass.isEnabled(mIcon.getContext())) {
+        if (LiquidGlass.isFolderGlass(mIcon.getContext())) {
             LiquidGlass.drawRim(canvas, mPanelRect, radius, null, mDensity, 0.8f);
         }
         if (mAccepting) {
