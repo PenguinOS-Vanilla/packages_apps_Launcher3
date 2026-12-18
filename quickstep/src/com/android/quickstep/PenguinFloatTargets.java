@@ -21,18 +21,24 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
-import android.graphics.Outline;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.provider.Settings;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.SurfaceControl;
 import android.view.View;
@@ -40,8 +46,6 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.window.IRemoteTransitionFinishedCallback;
 import android.window.RemoteTransition;
 import android.window.RemoteTransitionStub;
@@ -50,6 +54,7 @@ import android.window.TransitionInfo;
 import android.animation.ValueAnimator;
 
 import androidx.dynamicanimation.animation.DynamicAnimation;
+import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
@@ -58,6 +63,9 @@ import com.android.launcher3.R;
 import com.android.launcher3.util.Executors;
 import com.android.launcher3.views.BaseDragLayer;
 import com.android.systemui.shared.system.ActivityManagerWrapper;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 
 public final class PenguinFloatTargets {
 
@@ -201,125 +209,139 @@ public final class PenguinFloatTargets {
         }
     }
 
+    private static final Object ROOT_TAG = new Object();
+    private static WeakReference<PenguinFloatTargets> sActive;
+    private static final long REMOVE_TIMEOUT_MS = 2000;
+
     private final Context mContext;
     private final ViewGroup mParent;
-    private final float mDensity;
-    private final FrameLayout mRoot;
-    private final LinearLayout mSplit;
-    private final LinearLayout mFloat;
-    private final TextView mFloatLabel;
-    private final int mCardHeight;
-    private final int mCardExpanded;
+    private final DisplayMetrics mMetrics;
+    private final TargetRoot mRoot;
+    private final TargetCard mSplit;
+    private final TargetCard mFloat;
+    private final ArrayList<SpringAnimation> mSprings = new ArrayList<>();
+    private final Runnable mRemoveFallback = this::destroy;
+    private final float mTop;
+    private final float mCardHeight;
+    private float mWidth;
+    private float mHeight;
     private int mTarget = NONE;
+    private boolean mShown;
+    private boolean mHiding;
+    private boolean mStartingExit;
+    private boolean mDestroyed;
+    private boolean mDetaching;
 
     public PenguinFloatTargets(ViewGroup parent, int topInset) {
         mParent = parent;
         mContext = parent.getContext();
-        mDensity = mContext.getResources().getDisplayMetrics().density;
-        mCardHeight = dp(66);
-        mCardExpanded = dp(124);
+        mMetrics = mContext.getResources().getDisplayMetrics();
+        mWidth = parent.getWidth() > 0 ? parent.getWidth() : mMetrics.widthPixels;
+        mHeight = parent.getHeight() > 0 ? parent.getHeight() : mMetrics.heightPixels;
+        mTop = topInset + dp(40);
 
-        mRoot = new FrameLayout(mContext);
+        mRoot = new TargetRoot();
+        mRoot.setTag(ROOT_TAG);
         mRoot.setClipChildren(false);
-        final int margin = dp(12);
-        final int width = parent.getWidth() > 0 ? parent.getWidth()
-                : mContext.getResources().getDisplayMetrics().widthPixels;
-        final int cardWidth = Math.round((width - 3 * margin) / 2f);
-
-        mSplit = makeCard(R.drawable.penguin_float_target_split,
-                mContext.getString(R.string.penguin_float_target_split));
-        mFloat = makeCard(R.drawable.penguin_float_target_float,
-                mContext.getString(R.string.penguin_float_target_float));
-        mFloatLabel = (TextView) mFloat.getChildAt(1);
-
-        final FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(cardWidth, mCardHeight);
-        slp.leftMargin = margin;
-        slp.topMargin = topInset + dp(8);
-        mRoot.addView(mSplit, slp);
-        final FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(cardWidth, mCardHeight);
-        flp.leftMargin = margin * 2 + cardWidth;
-        flp.topMargin = topInset + dp(8);
-        mRoot.addView(mFloat, flp);
+        mRoot.setClipToPadding(false);
+        mRoot.setElevation(dp(32));
+        mSplit = new TargetCard(R.drawable.penguin_float_target_split,
+                R.string.penguin_float_target_split);
+        mFloat = new TargetCard(R.drawable.penguin_float_target_float,
+                R.string.penguin_float_target_float);
+        mCardHeight = dp(12 + 24 + 4 + 12)
+                + Math.max(mSplit.mNormalLabel.getHeight(), mFloat.mNormalLabel.getHeight());
+        mSplit.setStartBounds(normalBounds(SPLIT));
+        mFloat.setStartBounds(normalBounds(FLOAT));
+        mRoot.addView(mSplit, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mRoot.addView(mFloat, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private int dp(float v) {
-        return Math.round(v * mDensity);
+    private float dp(float value) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, mMetrics);
     }
 
-    private LinearLayout makeCard(int icon, String label) {
-        final LinearLayout card = new LinearLayout(mContext);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        final GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(20));
-        bg.setColor(0x8CF2F2F7);
-        card.setBackground(bg);
-        card.setPadding(dp(10), dp(6), dp(10), dp(6));
+    private RectF normalBounds(int target) {
+        final float width = dp(160);
+        final float gap = dp(8);
+        final float left = target == SPLIT ? (mWidth - gap) / 2 - width
+                : (mWidth + gap) / 2;
+        return new RectF(left, mTop, left + width, mTop + mCardHeight);
+    }
 
-        final ImageView iv = new ImageView(mContext);
-        iv.setImageResource(icon);
-        iv.setImageTintList(ColorStateList.valueOf(0xFF2C2C2E));
-        card.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+    private RectF selectedBounds(int target) {
+        final float right = mWidth - dp(16);
+        final float left = target == SPLIT ? dp(16) : right - dp(135);
+        final float height = Math.min(dp(target == SPLIT ? 360 : 240),
+                Math.max(mCardHeight, mHeight - mTop - dp(16)));
+        return new RectF(left, mTop, right, mTop + height);
+    }
 
-        final TextView tv = new TextView(mContext);
-        tv.setText(label);
-        tv.setTextColor(0xFF2C2C2E);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setGravity(Gravity.CENTER);
-        final LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = dp(4);
-        card.addView(tv, tlp);
-        return card;
+    private RectF exitBounds(int target) {
+        final float width = dp(160) / 2;
+        final float left = target == SPLIT ? -width : mWidth;
+        return new RectF(left, mTop, left + width, mTop + mCardHeight / 2);
+    }
+
+    /** Tears down a panel a previous gesture left behind, if any. */
+    public static void removeStale(ViewGroup dragLayer) {
+        final PenguinFloatTargets active = sActive != null ? sActive.get() : null;
+        if (active != null) {
+            active.destroy();
+        }
+        sActive = null;
     }
 
     public void show() {
-        mParent.addView(mRoot, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        for (View card : new View[] {mSplit, mFloat}) {
-            card.setTranslationY(-dp(36));
-            card.setAlpha(0f);
-            spring(card, DynamicAnimation.TRANSLATION_Y, 0f);
-            card.animate().alpha(1f).setDuration(220).start();
+        if (mShown || mDestroyed) {
+            return;
         }
+        removeStale(mParent);
+        mShown = true;
+        sActive = new WeakReference<>(this);
+        // The overlay draws above every drag layer child, including the Recents task cards.
+        mParent.getOverlay().add(mRoot);
+        mRoot.measure(View.MeasureSpec.makeMeasureSpec(Math.round(mWidth),
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Math.round(mHeight), View.MeasureSpec.EXACTLY));
+        mRoot.layout(0, 0, Math.round(mWidth), Math.round(mHeight));
+        animateTargets();
     }
 
     public int update(float x, float y) {
-        final float width = mParent.getWidth();
+        if (!mShown || mHiding || mDestroyed) {
+            return NONE;
+        }
         int target = NONE;
-        if (y < mParent.getHeight() * (mTarget == NONE ? 0.6f : 0.68f)) {
-            if (x < width * (mTarget == SPLIT ? 0.45f : 0.38f)) {
+        final float halfNeutral = dp(60) / 2;
+        if (y < mHeight * (mTarget == NONE ? 0.6f : 0.68f)) {
+            if (x < mWidth / 2 - halfNeutral
+                    && x < mWidth * (mTarget == SPLIT ? 0.45f : 0.38f)) {
                 target = SPLIT;
-            } else if (x > width * (mTarget == FLOAT ? 0.55f : 0.62f)) {
+            } else if (x > mWidth / 2 + halfNeutral
+                    && x > mWidth * (mTarget == FLOAT ? 0.55f : 0.62f)) {
                 target = FLOAT;
             }
         }
-        if (target == mTarget) return mTarget;
+        if (target == mTarget) {
+            return mTarget;
+        }
         mTarget = target;
         if (target != NONE) {
             mRoot.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(target != NONE);
-        setHot(mSplit, target == SPLIT);
-        setHot(mFloat, target == FLOAT);
-        mFloatLabel.setText(target == FLOAT ? R.string.penguin_float_target_release
-                : R.string.penguin_float_target_float);
-        final ViewGroup.LayoutParams lp = mFloat.getLayoutParams();
-        lp.height = target == FLOAT ? mCardExpanded : mCardHeight;
-        mFloat.setGravity(target == FLOAT ? Gravity.TOP | Gravity.CENTER_HORIZONTAL
-                : Gravity.CENTER);
-        mFloat.setPadding(dp(10), target == FLOAT ? dp(14) : dp(6), dp(10), dp(6));
-        mFloat.setLayoutParams(lp);
-        mSplit.animate().alpha(target == FLOAT ? 0f : 1f).setDuration(140).start();
+        animateTargets();
         return mTarget;
     }
 
-    private void setHot(View card, boolean hot) {
-        ((GradientDrawable) card.getBackground()).setColor(hot ? 0xD9FFFFFF : 0x8CF2F2F7);
-        card.setScaleX(0.94f);
-        card.setScaleY(0.94f);
-        spring(card, DynamicAnimation.SCALE_X, 1f);
-        spring(card, DynamicAnimation.SCALE_Y, 1f);
+    private void animateTargets() {
+        mSplit.animateTo(mTarget == SPLIT ? selectedBounds(SPLIT) : normalBounds(SPLIT),
+                mTarget == FLOAT ? 0f : 1f, mTarget == SPLIT);
+        mFloat.animateTo(mTarget == FLOAT ? selectedBounds(FLOAT) : normalBounds(FLOAT),
+                mTarget == SPLIT ? 0f : 1f, mTarget == FLOAT);
     }
 
     public int getTarget() {
@@ -327,17 +349,238 @@ public final class PenguinFloatTargets {
     }
 
     public void hide() {
+        if (mHiding || mDestroyed) {
+            return;
+        }
+        if (!mShown) {
+            destroy();
+            return;
+        }
+        cancelSprings();
+        mHiding = true;
+        mTarget = NONE;
         SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(false);
-        final View root = mRoot;
-        root.animate().alpha(0f).setDuration(150).withEndAction(() -> {
-            if (root.getParent() == mParent) mParent.removeView(root);
-        }).start();
+        mRoot.postDelayed(mRemoveFallback, REMOVE_TIMEOUT_MS);
+        mStartingExit = true;
+        mSplit.animateTo(exitBounds(SPLIT), 0f, false);
+        mFloat.animateTo(exitBounds(FLOAT), 0f, false);
+        mStartingExit = false;
+        finishHideIfReady();
     }
 
-    private static void spring(View v, DynamicAnimation.ViewProperty property, float to) {
-        final SpringAnimation anim = new SpringAnimation(v, property, to);
-        anim.getSpring().setDampingRatio(0.75f).setStiffness(SpringForce.STIFFNESS_MEDIUM);
-        anim.start();
+    public void destroy() {
+        if (mDestroyed) {
+            return;
+        }
+        mDestroyed = true;
+        mHiding = true;
+        mTarget = NONE;
+        mRoot.removeCallbacks(mRemoveFallback);
+        mRoot.setVisibility(View.INVISIBLE);
+        mRoot.setAlpha(0f);
+        cancelSprings();
+        // The parent is already removing a detaching root; don't remove it again from here.
+        if (!mDetaching && mRoot.getParent() != null) {
+            mParent.getOverlay().remove(mRoot);
+        }
+        if (sActive != null && sActive.get() == this) {
+            sActive = null;
+        }
+        SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(false);
+    }
+
+    private void cancelSprings() {
+        for (SpringAnimation spring : mSprings) {
+            spring.cancel();
+        }
+    }
+
+    private void finishHideIfReady() {
+        if (!mHiding || mStartingExit || mDestroyed) {
+            return;
+        }
+        for (SpringAnimation spring : mSprings) {
+            if (spring.isRunning()) {
+                return;
+            }
+        }
+        destroy();
+    }
+
+    private SpringAnimation spring(float start, boolean alpha,
+            DynamicAnimation.OnAnimationUpdateListener updateListener) {
+        final SpringAnimation spring = new SpringAnimation(new FloatValueHolder(start));
+        spring.setSpring(new SpringForce().setStiffness(alpha ? 440f : 158f)
+                .setDampingRatio(alpha ? 1f : 0.78f));
+        spring.setMinimumVisibleChange(0.002f);
+        spring.addUpdateListener(updateListener);
+        spring.addEndListener((animation, canceled, value, velocity) -> {
+            if (mHiding && !mDestroyed) {
+                if (canceled) {
+                    destroy();
+                } else {
+                    finishHideIfReady();
+                }
+            }
+        });
+        mSprings.add(spring);
+        return spring;
+    }
+
+    private final class TargetRoot extends FrameLayout {
+        TargetRoot() {
+            super(PenguinFloatTargets.this.mContext);
+        }
+
+        void destroyTargets() {
+            destroy();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            mDetaching = true;
+            destroy();
+            mDetaching = false;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (mDestroyed || mHiding || w <= 0 || h <= 0 || (w == mWidth && h == mHeight)) {
+                return;
+            }
+            mWidth = w;
+            mHeight = h;
+            animateTargets();
+        }
+    }
+
+    private final class TargetCard extends View {
+        private final RectF mBounds = new RectF();
+        private final Paint mBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint mTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Drawable mIcon;
+        private final StaticLayout mNormalLabel;
+        private final int mLabelRes;
+        private final SpringAnimation[] mBoundsSprings = new SpringAnimation[4];
+        private final SpringAnimation mScaleSpring;
+        private final SpringAnimation mContentScaleSpring;
+        private final SpringAnimation mAlphaSpring;
+        private final SpringAnimation mBackgroundSpring;
+        private StaticLayout mLabel;
+        private float mScale = 0.9f;
+        private float mContentScale = 1f;
+
+        TargetCard(int iconRes, int labelRes) {
+            super(PenguinFloatTargets.this.mContext);
+            mLabelRes = labelRes;
+            mIcon = mContext.getDrawable(iconRes).mutate();
+            mTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            mTextPaint.setTextSize(TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP, 12, mMetrics));
+            // Keeps the white label readable over light wallpapers.
+            mTextPaint.setShadowLayer(dp(6), 0, dp(1), Color.argb(90, 0, 0, 0));
+            mNormalLabel = makeLabel(labelRes, dp(160));
+            mLabel = mNormalLabel;
+            setContentDescription(mContext.getString(labelRes));
+            setAlpha(0f);
+            setColors(0.2f);
+            for (int i = 0; i < mBoundsSprings.length; i++) {
+                final int edge = i;
+                mBoundsSprings[i] = spring(0f, false, (animation, value, velocity) -> {
+                    switch (edge) {
+                        case 0:
+                            mBounds.left = value;
+                            break;
+                        case 1:
+                            mBounds.top = value;
+                            break;
+                        case 2:
+                            mBounds.right = value;
+                            break;
+                        case 3:
+                            mBounds.bottom = value;
+                            break;
+                    }
+                    invalidate();
+                });
+            }
+            mScaleSpring = spring(mScale, false, (animation, value, velocity) -> {
+                mScale = value;
+                invalidate();
+            });
+            mContentScaleSpring = spring(mContentScale, false, (animation, value, velocity) -> {
+                mContentScale = value;
+                invalidate();
+            });
+            mAlphaSpring = spring(0f, true, (animation, value, velocity) ->
+                    setAlpha(Math.max(0f, Math.min(1f, value))));
+            mBackgroundSpring = spring(0.2f, true,
+                    (animation, value, velocity) -> setColors(value));
+        }
+
+        private StaticLayout makeLabel(int labelRes, float width) {
+            final String text = mContext.getString(labelRes);
+            final int textWidth = Math.round(Math.max(dp(1), Math.min(dp(120), width - dp(48))));
+            return StaticLayout.Builder.obtain(text, 0, text.length(), mTextPaint, textWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setIncludePad(false)
+                    .setMaxLines(3)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build();
+        }
+
+        private void setColors(float backgroundAlpha) {
+            final float alpha = Math.max(0.2f, Math.min(0.6f, backgroundAlpha));
+            final int channel = Math.round(255 * (1f - (alpha - 0.2f) / 0.4f));
+            final int color = Color.rgb(channel, channel, channel);
+            mBackground.setColor(Color.argb(Math.round(255 * alpha), 255, 255, 255));
+            mTextPaint.setColor(color);
+            mIcon.setTint(color);
+            invalidate();
+        }
+
+        void setStartBounds(RectF bounds) {
+            mBounds.set(bounds);
+            final float[] edges = {bounds.left, bounds.top, bounds.right, bounds.bottom};
+            for (int i = 0; i < mBoundsSprings.length; i++) {
+                mBoundsSprings[i].setStartValue(edges[i]);
+            }
+        }
+
+        void animateTo(RectF bounds, float alpha, boolean hot) {
+            final int labelRes = hot && mLabelRes == R.string.penguin_float_target_float
+                    ? R.string.penguin_float_target_release : mLabelRes;
+            mLabel = hot ? makeLabel(labelRes, bounds.width()) : mNormalLabel;
+            setContentDescription(mContext.getString(labelRes));
+            final float[] edges = {bounds.left, bounds.top, bounds.right, bounds.bottom};
+            for (int i = 0; i < mBoundsSprings.length; i++) {
+                mBoundsSprings[i].animateToFinalPosition(edges[i]);
+            }
+            mScaleSpring.animateToFinalPosition(1f);
+            mContentScaleSpring.animateToFinalPosition(mHiding ? 0.5f : 1f);
+            mAlphaSpring.animateToFinalPosition(alpha);
+            mBackgroundSpring.animateToFinalPosition(hot ? 0.6f : 0.2f);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            final int save = canvas.save();
+            canvas.scale(mScale, mScale, mBounds.centerX(), mBounds.centerY());
+            canvas.drawRoundRect(mBounds, dp(9), dp(9), mBackground);
+            canvas.scale(mContentScale, mContentScale, mBounds.centerX(), mBounds.top);
+            final float iconLeft = mBounds.centerX() - dp(12);
+            final float iconTop = mBounds.top + dp(12);
+            mIcon.setBounds(Math.round(iconLeft), Math.round(iconTop),
+                    Math.round(iconLeft + dp(24)), Math.round(iconTop + dp(24)));
+            mIcon.draw(canvas);
+            canvas.translate(mBounds.centerX() - mLabel.getWidth() / 2f,
+                    iconTop + dp(24 + 4));
+            mLabel.draw(canvas);
+            canvas.restoreToCount(save);
+        }
     }
 
     public static RectF toRectF(Rect r) {

@@ -1353,7 +1353,10 @@ public abstract class AbsSwipeUpHandler<
      */
     @UiThread
     public void onFingerMoved(float x, float y) {
-        if (!mGestureStarted || mContainer == null || mFloatDrop != PenguinFloatTargets.NONE) {
+        if (!mGestureStarted || mContainer == null || mAnimationCanceled
+                || mStateCallback.hasStates(STATE_GESTURE_COMPLETED)
+                || mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)
+                || mFloatDrop != PenguinFloatTargets.NONE) {
             return;
         }
         if (mFloatTargets == null) {
@@ -1379,7 +1382,7 @@ public abstract class AbsSwipeUpHandler<
 
     private void hideFloatTargets() {
         if (mFloatTargets != null) {
-            mFloatTargets.hide();
+            mFloatTargets.destroy();
             mFloatTargets = null;
         }
     }
@@ -1404,11 +1407,12 @@ public abstract class AbsSwipeUpHandler<
     @UiThread
     public void onGestureEnded(
             float endVelocityPxPerMs, PointF velocityPxPerMs, boolean horizontalTouchSlopPassed) {
-        if (mFloatTargets != null) {
+        if (mFloatTargets != null && !mStateCallback.hasStates(STATE_GESTURE_COMPLETED)
+                && mFloatDrop == PenguinFloatTargets.NONE) {
             mFloatDrop = Math.abs(endVelocityPxPerMs) > mContext.getResources()
                     .getDimension(R.dimen.quickstep_fling_threshold_speed)
                     ? PenguinFloatTargets.NONE : mFloatTargets.getTarget();
-            hideFloatTargets();
+            mFloatTargets.hide();
             if (mFloatDrop == PenguinFloatTargets.FLOAT && mContainer != null) {
                 final View dragLayer = mContainer.getDragLayer();
                 final WindowInsets insets = dragLayer.getRootWindowInsets();
@@ -2876,6 +2880,7 @@ public abstract class AbsSwipeUpHandler<
      * handler (in case of quick switch).
      */
     private void cancelCurrentAnimation() {
+        hideFloatTargets();
         ActiveGestureProtoLogProxy.logAbsSwipeUpHandlerCancelCurrentAnimation();
         mAnimationCanceled = true;
         mCurrentShift.cancelAnimation();
@@ -2928,6 +2933,7 @@ public abstract class AbsSwipeUpHandler<
     }
 
     private void invalidateHandlerWithLauncher() {
+        hideFloatTargets();
         endLauncherTransitionController();
 
         if (mRecentsView != null) {
@@ -2979,6 +2985,7 @@ public abstract class AbsSwipeUpHandler<
     }
 
     private void resetStateForAnimationCancel() {
+        hideFloatTargets();
         boolean wasVisible = mWasLauncherAlreadyVisible || mGestureStarted;
         mContainerInterface.onTransitionCancelled(wasVisible, mGestureState.getEndTarget());
 
