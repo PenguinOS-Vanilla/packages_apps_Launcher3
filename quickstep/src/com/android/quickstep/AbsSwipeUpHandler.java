@@ -120,6 +120,7 @@ import com.android.launcher3.LifecycleTracker;
 import com.android.launcher3.QuickstepTransitionManager;
 import com.android.launcher3.R;
 import com.android.launcher3.Utilities;
+import com.android.launcher3.anim.AnimatedFloat;
 import com.android.launcher3.anim.AnimationSuccessListener;
 import com.android.launcher3.anim.AnimatorPlaybackController;
 import com.android.launcher3.compat.AccessibilityManagerCompat;
@@ -378,6 +379,13 @@ public abstract class AbsSwipeUpHandler<
     private boolean mGestureStarted;
     private PenguinFloatTargets mFloatTargets;
     private int mFloatDrop = PenguinFloatTargets.NONE;
+    // Set once the app is held up in the float zone row; kept until the zones hide.
+    private boolean mFloatHeld;
+    // Finger travel along x kept from RecentsView while the zones show; the card follows it.
+    private float mFloatHeldDx;
+    private float mFloatLastX = Float.NaN;
+    private float mFloatFollowBase;
+    private ValueAnimator mFloatFollowReturn;
     private Rect mFloatRect;
     private boolean mLogDirectionUpOrLeft = true;
     private boolean mIsLikelyToStartNewTask;
@@ -879,7 +887,7 @@ public abstract class AbsSwipeUpHandler<
                 ? mRecentsAnimationTargets
                 .findTask(mGestureState.getTopRunningTaskId())
                 : null;
-        final boolean recentsAttachedToAppWindow;
+        boolean recentsAttachedToAppWindow;
         if (mGestureState.getEndTarget() != null) {
             recentsAttachedToAppWindow = mGestureState.getEndTarget().recentsAttachedToAppWindow;
         } else if (mContinuingLastGesture
@@ -890,6 +898,10 @@ public abstract class AbsSwipeUpHandler<
             recentsAttachedToAppWindow = true;
         } else {
             recentsAttachedToAppWindow = mHasMotionEverBeenPaused || mIsLikelyToStartNewTask;
+        }
+        if (mGestureState.getEndTarget() == null && mFloatTargets != null && mFloatHeld) {
+            // Other apps stay away while the app is held up among the float zones.
+            recentsAttachedToAppWindow = false;
         }
 
         if (!isGestureMode) {
@@ -1373,17 +1385,70 @@ public abstract class AbsSwipeUpHandler<
             mFloatTargets = new PenguinFloatTargets(mContainer.getDragLayer(),
                     insets != null ? insets.getSystemWindowInsetTop() : 0);
             mFloatTargets.show();
+            mFloatFollowBase = mFloatHeldDx;
         } else if (y > mContainer.getDragLayer().getHeight() * 0.75f) {
             hideFloatTargets();
+            maybeUpdateRecentsAttachedState(true /* animate */, true /* moveRunningTask */);
             return;
         }
         mFloatTargets.update(x, y);
+        if (!mFloatHeld && mFloatTargets.isInRow()) {
+            // Other apps slide out once the app is held up among the zones and stay out until
+            // the zones hide, so they don't flicker in and out along the row edge.
+            mFloatHeld = true;
+            maybeUpdateRecentsAttachedState(true /* animate */, true /* moveRunningTask */);
+        }
+        if (mFloatFollowReturn != null) {
+            mFloatFollowReturn.cancel();
+            mFloatFollowReturn = null;
+        }
+        setFloatFollow(mFloatHeldDx - mFloatFollowBase);
     }
 
     private void hideFloatTargets() {
+        mFloatHeld = false;
         if (mFloatTargets != null) {
             mFloatTargets.destroy();
             mFloatTargets = null;
+        }
+        returnFloatFollow();
+    }
+
+    private void returnFloatFollow() {
+        if (mFloatFollowReturn != null) {
+            mFloatFollowReturn.cancel();
+        }
+        if (mRemoteTargetHandles == null || mRemoteTargetHandles.length == 0) {
+            return;
+        }
+        final float from = mRemoteTargetHandles[0].getTaskViewSimulator()
+                .taskPrimaryTranslation.value;
+        if (from == 0) {
+            return;
+        }
+        mFloatFollowReturn = ValueAnimator.ofFloat(from, 0f);
+        mFloatFollowReturn.setDuration(300);
+        mFloatFollowReturn.setInterpolator(DECELERATE);
+        mFloatFollowReturn.addUpdateListener(a -> setFloatFollow((float) a.getAnimatedValue()));
+        mFloatFollowReturn.start();
+    }
+
+    /** Moves the running app's card along x so it stays under the finger near the zones. */
+    private void setFloatFollow(float dx) {
+        if (mRecentsView == null || mRemoteTargetHandles == null
+                || !mRecentsView.getPagedOrientationHandler().isLayoutNaturalToLauncher()) {
+            return;
+        }
+        boolean changed = false;
+        for (RemoteTargetHandle handle : mRemoteTargetHandles) {
+            final AnimatedFloat translation = handle.getTaskViewSimulator().taskPrimaryTranslation;
+            if (translation.value != dx) {
+                translation.value = dx;
+                changed = true;
+            }
+        }
+        if (changed && mRecentsAnimationTargets != null) {
+            applyScrollAndTransform();
         }
     }
 
@@ -1413,6 +1478,10 @@ public abstract class AbsSwipeUpHandler<
                     .getDimension(R.dimen.quickstep_fling_threshold_speed)
                     ? PenguinFloatTargets.NONE : mFloatTargets.getTarget();
             mFloatTargets.hide();
+            mFloatHeld = false;
+            if (mFloatDrop != PenguinFloatTargets.FLOAT) {
+                returnFloatFollow();
+            }
             if (mFloatDrop == PenguinFloatTargets.FLOAT && mContainer != null) {
                 final View dragLayer = mContainer.getDragLayer();
                 final WindowInsets insets = dragLayer.getRootWindowInsets();
@@ -1425,18 +1494,28 @@ public abstract class AbsSwipeUpHandler<
                 final ThumbnailData shot = mRecentsAnimationController != null
                         ? mRecentsAnimationController.screenshotTask(taskId) : null;
                 final View[] standIn = new View[1];
+                final boolean[] shown = new boolean[1];
+                final Runnable removeStandIn = () -> {
+                    shown[0] = true;
+                    if (standIn[0] != null && standIn[0].getParent() != null) {
+                        ((ViewGroup) standIn[0].getParent()).removeView(standIn[0]);
+                    }
+                    standIn[0] = null;
+                };
                 if (shot != null && shot.getThumbnail() != null) {
                     final float radius = 18 * mContext.getResources().getDisplayMetrics().density;
-                    mGestureState.runOnceAtState(STATE_END_TARGET_ANIMATION_FINISHED,
-                            () -> standIn[0] = PenguinFloatTargets.showStandIn(
-                                    (ViewGroup) dragLayer, shot.getThumbnail(), bounds, radius));
+                    mGestureState.runOnceAtState(STATE_END_TARGET_ANIMATION_FINISHED, () -> {
+                        if (shown[0]) {
+                            return;
+                        }
+                        standIn[0] = PenguinFloatTargets.showStandIn(
+                                (ViewGroup) dragLayer, shot.getThumbnail(), bounds, radius);
+                        // Never leave the picture behind if the window doesn't report back.
+                        dragLayer.postDelayed(removeStandIn, 1500);
+                    });
                 }
                 mGestureState.runOnceAtState(GestureState.STATE_RECENTS_ANIMATION_FINISHED,
-                        () -> PenguinFloatTargets.launch(taskId, bounds, () -> {
-                            if (standIn[0] != null && standIn[0].getParent() != null) {
-                                ((ViewGroup) standIn[0].getParent()).removeView(standIn[0]);
-                            }
-                        }));
+                        () -> PenguinFloatTargets.launch(taskId, bounds, removeStandIn));
             }
         }
         float flingThreshold = mContext.getResources()
@@ -3162,7 +3241,27 @@ public abstract class AbsSwipeUpHandler<
      * ensure it clears the ref to returned consumer once gesture is ended.
      */
     public Consumer<MotionEvent> getRecentsViewDispatcher(float navbarRotation) {
-        return mRecentsView != null ? mRecentsView.getEventDispatcher(navbarRotation) : null;
+        if (mRecentsView == null) {
+            return null;
+        }
+        final Consumer<MotionEvent> dispatcher = mRecentsView.getEventDispatcher(navbarRotation);
+        return ev -> {
+            // While the float zones show, sideways finger travel moves the card instead of
+            // scrolling the other apps; the offset is kept so scrolling resumes without a jump.
+            final float x = ev.getX();
+            if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && mFloatTargets != null
+                    && !Float.isNaN(mFloatLastX)) {
+                mFloatHeldDx += x - mFloatLastX;
+            }
+            mFloatLastX = x;
+            if (mFloatHeldDx == 0) {
+                dispatcher.accept(ev);
+                return;
+            }
+            ev.offsetLocation(-mFloatHeldDx, 0);
+            dispatcher.accept(ev);
+            ev.offsetLocation(mFloatHeldDx, 0);
+        };
     }
 
     public void setGestureEndCallback(Runnable gestureEndCallback) {

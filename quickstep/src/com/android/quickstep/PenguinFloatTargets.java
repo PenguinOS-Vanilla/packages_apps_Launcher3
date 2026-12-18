@@ -17,6 +17,9 @@
 package com.android.quickstep;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+import static android.view.WindowManager.TRANSIT_CHANGE;
+import static android.view.WindowManager.TRANSIT_OPEN;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
@@ -103,7 +106,7 @@ public final class PenguinFloatTargets {
         options.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM);
         options.setLaunchBounds(bounds);
         options.setDisableStartingWindow(true);
-        options.setRemoteTransition(new RemoteTransition(new Arrive(bounds, onShown),
+        options.setRemoteTransition(new RemoteTransition(new Arrive(taskId, bounds, onShown),
                 "PenguinFloatArrive"));
         if (!ActivityManagerWrapper.getInstance().startActivityFromRecents(taskId, options)) {
             onShown.run();
@@ -131,10 +134,14 @@ public final class PenguinFloatTargets {
     }
 
     private static final class Arrive extends RemoteTransitionStub {
+        private final int mTaskId;
         private final Rect mFrom;
         private final Runnable mOnShown;
+        private ValueAnimator mAnimator;
+        private boolean mTerminal;
 
-        Arrive(Rect from, Runnable onShown) {
+        Arrive(int taskId, Rect from, Runnable onShown) {
+            mTaskId = taskId;
             mFrom = new Rect(from);
             mOnShown = onShown;
         }
@@ -142,69 +149,128 @@ public final class PenguinFloatTargets {
         @Override
         public void startAnimation(IBinder transition, TransitionInfo info,
                 SurfaceControl.Transaction t, IRemoteTransitionFinishedCallback finishCallback) {
-            SurfaceControl leash = null;
-            Rect end = null;
-            float endX = 0;
-            float endY = 0;
-            for (TransitionInfo.Change change : info.getChanges()) {
-                t.show(change.getLeash());
-                if (change.getSnapshot() != null) {
-                    t.hide(change.getSnapshot());
+            Executors.MAIN_EXECUTOR.execute(() -> start(info, t, finishCallback));
+        }
+
+        @Override
+        public void onTransitionConsumed(IBinder transition, boolean aborted) {
+            Executors.MAIN_EXECUTOR.execute(() -> {
+                if (mTerminal) {
+                    return;
                 }
-                if (change.getTaskInfo() != null && change.getTaskInfo().getWindowingMode()
-                        == WINDOWING_MODE_FREEFORM && leash == null) {
-                    leash = change.getLeash();
-                    end = change.getEndAbsBounds();
-                    endX = change.getEndRelOffset().x;
-                    endY = change.getEndRelOffset().y;
-                    t.setAlpha(leash, 1f);
+                // Someone else owns the window now: stop writing to it and drop the picture.
+                mTerminal = true;
+                stopAnimator();
+                mOnShown.run();
+            });
+        }
+
+        private void start(TransitionInfo info, SurfaceControl.Transaction t,
+                IRemoteTransitionFinishedCallback finishCallback) {
+            TransitionInfo.Change task = null;
+            for (TransitionInfo.Change change : info.getChanges()) {
+                final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+                if (taskInfo != null && taskInfo.taskId == mTaskId) {
+                    task = change;
+                }
+                final int mode = change.getMode();
+                if (mode == TRANSIT_OPEN || mode == TRANSIT_TO_FRONT || mode == TRANSIT_CHANGE) {
+                    t.show(change.getLeash());
+                    t.setAlpha(change.getLeash(), 1f);
                 }
             }
-            final SurfaceControl target = leash;
-            final Rect to = end;
-            final float toX = endX;
-            final float toY = endY;
-            if (target == null || to.isEmpty() || to.equals(mFrom)) {
+            if (mTerminal) {
+                t.apply();
+                try {
+                    finishCallback.onTransitionFinished(null, null);
+                } catch (RemoteException e) {
+                }
+                return;
+            }
+            if (task == null || task.getTaskInfo().getWindowingMode()
+                    != WINDOWING_MODE_FREEFORM || task.getEndAbsBounds().isEmpty()) {
                 t.apply();
                 finish(finishCallback, null);
                 return;
             }
-            final float scale = (float) mFrom.width() / to.width();
-            t.setMatrix(target, scale, 0, 0, scale);
-            t.setPosition(target, toX + mFrom.left - to.left, toY + mFrom.top - to.top);
+            if (task.getSnapshot() != null) {
+                t.hide(task.getSnapshot());
+            }
+            final SurfaceControl leash = task.getLeash();
+            final Rect to = new Rect(task.getEndAbsBounds());
+            // Where the window sits while the transition animates; the leash may still be at
+            // its old full screen spot, so always place it, even when nothing needs to move.
+            float animX = task.getEndRelOffset().x;
+            float animY = task.getEndRelOffset().y;
+            if (task.getParent() == null) {
+                final int root = info.findRootIndex(task.getEndDisplayId());
+                if (root >= 0) {
+                    animX = to.left - info.getRoot(root).getOffset().x;
+                    animY = to.top - info.getRoot(root).getOffset().y;
+                }
+            }
+            final SurfaceControl.Transaction done = new SurfaceControl.Transaction()
+                    .setMatrix(leash, 1, 0, 0, 1)
+                    .setPosition(leash, task.getEndRelOffset().x, task.getEndRelOffset().y)
+                    .setWindowCrop(leash, to.width(), to.height());
+            t.setWindowCrop(leash, to.width(), to.height());
+            final float sx = mFrom.isEmpty() ? 1f : (float) mFrom.width() / to.width();
+            final float sy = mFrom.isEmpty() ? 1f : (float) mFrom.height() / to.height();
+            final float dx = mFrom.isEmpty() ? 0f : mFrom.left - to.left;
+            final float dy = mFrom.isEmpty() ? 0f : mFrom.top - to.top;
+            if (dx == 0 && dy == 0 && sx == 1f && sy == 1f) {
+                t.setMatrix(leash, 1, 0, 0, 1).setPosition(leash, animX, animY);
+                t.apply();
+                finish(finishCallback, done);
+                return;
+            }
+            final float x = animX;
+            final float y = animY;
+            t.setMatrix(leash, sx, 0, 0, sy).setPosition(leash, x + dx, y + dy);
             t.apply();
-            Executors.MAIN_EXECUTOR.execute(() -> {
-                final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-                anim.setDuration(320);
-                anim.setInterpolator(Interpolators.EMPHASIZED_DECELERATE);
-                anim.addUpdateListener(a -> {
-                    final float f = (float) a.getAnimatedValue();
-                    final float s = scale + (1f - scale) * f;
-                    final SurfaceControl.Transaction step = new SurfaceControl.Transaction();
-                    step.setMatrix(target, s, 0, 0, s);
-                    step.setPosition(target, toX + (mFrom.left - to.left) * (1f - f),
-                            toY + (mFrom.top - to.top) * (1f - f));
-                    step.apply();
-                });
-                anim.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        final SurfaceControl.Transaction done = new SurfaceControl.Transaction();
-                        done.setMatrix(target, 1, 0, 0, 1);
-                        done.setPosition(target, toX, toY);
-                        finish(finishCallback, done);
-                    }
-                });
-                anim.start();
+            mAnimator = ValueAnimator.ofFloat(0f, 1f);
+            mAnimator.setDuration(320);
+            mAnimator.setInterpolator(Interpolators.EMPHASIZED_DECELERATE);
+            mAnimator.addUpdateListener(a -> {
+                if (mTerminal || !leash.isValid()) {
+                    return;
+                }
+                final float f = (float) a.getAnimatedValue();
+                final SurfaceControl.Transaction step = new SurfaceControl.Transaction();
+                step.setMatrix(leash, sx + (1f - sx) * f, 0, 0, sy + (1f - sy) * f);
+                step.setPosition(leash, x + dx * (1f - f), y + dy * (1f - f));
+                step.apply();
             });
+            mAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(android.animation.Animator animation) {
+                    finish(finishCallback, done);
+                }
+            });
+            mAnimator.start();
+        }
+
+        private void stopAnimator() {
+            if (mAnimator != null) {
+                mAnimator.removeAllUpdateListeners();
+                mAnimator.removeAllListeners();
+                mAnimator.cancel();
+                mAnimator = null;
+            }
         }
 
         private void finish(IRemoteTransitionFinishedCallback callback,
                 SurfaceControl.Transaction t) {
+            if (mTerminal) {
+                return;
+            }
+            mTerminal = true;
+            stopAnimator();
             Executors.MAIN_EXECUTOR.getHandler().postDelayed(mOnShown, 120);
             try {
                 callback.onTransitionFinished(null, t);
             } catch (RemoteException e) {
+                mOnShown.run();
             }
         }
     }
@@ -310,12 +376,16 @@ public final class PenguinFloatTargets {
         animateTargets();
     }
 
+    private boolean mInRow;
+
     public int update(float x, float y) {
         if (!mShown || mHiding || mDestroyed) {
             return NONE;
         }
         int target = NONE;
         final float halfNeutral = dp(60) / 2;
+        // The row the zones live in; the other apps stay away while the app is held here.
+        mInRow = y < mHeight * (mInRow ? 0.68f : 0.6f);
         if (y < mHeight * (mTarget == NONE ? 0.6f : 0.68f)) {
             if (x < mWidth / 2 - halfNeutral
                     && x < mWidth * (mTarget == SPLIT ? 0.45f : 0.38f)) {
@@ -346,6 +416,11 @@ public final class PenguinFloatTargets {
 
     public int getTarget() {
         return mTarget;
+    }
+
+    /** Whether the app is held up in the zones' row (selected or not). */
+    public boolean isInRow() {
+        return mShown && !mHiding && !mDestroyed && mInRow;
     }
 
     public void hide() {
