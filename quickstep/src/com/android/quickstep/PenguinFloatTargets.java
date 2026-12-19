@@ -16,6 +16,7 @@
 
 package com.android.quickstep;
 
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_OPEN;
@@ -23,7 +24,10 @@ import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.LauncherApps;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -35,18 +39,23 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
 import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.window.IRemoteTransitionFinishedCallback;
@@ -81,24 +90,75 @@ public final class PenguinFloatTargets {
                 "penguin_floating_windows", 0) != 0;
     }
 
+    /**
+     * The small window spot in the top right corner, filling leftwards past other floating
+     * windows; WM Shell parks the window on the same grid.
+     */
     public static Rect slotBounds(Context context, int displayWidth, int displayHeight,
             int topInset, int taskId) {
         final float density = context.getResources().getDisplayMetrics().density;
         final int margin = Math.round(10 * density);
-        final int width = Math.round((displayWidth - 3 * margin) / 2f);
-        final int height = Math.round(width * (float) displayHeight / displayWidth);
-        boolean right = true;
+        final float scale = Math.min(0.3f, 240f * density / Math.max(1, displayWidth));
+        final int width = Math.round(displayWidth * scale);
+        final int height = Math.round(displayHeight * scale);
+        final ArrayList<Rect> others = new ArrayList<>();
         for (ActivityManager.RunningTaskInfo info
                 : ActivityManagerWrapper.getInstance().getRunningTasks(false)) {
             if (info.taskId != taskId && info.isVisible
                     && info.getWindowingMode() == WINDOWING_MODE_FREEFORM) {
-                right = info.configuration.windowConfiguration.getBounds().centerX()
-                        <= displayWidth / 2;
+                others.add(info.configuration.windowConfiguration.getBounds());
             }
         }
-        final int left = right ? displayWidth - margin - width : margin;
+        final int columns = Math.max(1, (displayWidth - margin) / (width + margin));
+        for (int i = 0; ; i++) {
+            final int right = displayWidth - margin - (i % columns) * (width + margin);
+            final int top = topInset + margin + (i / columns) * (height + margin);
+            if (top + height > displayHeight) break;
+            final Rect slot = new Rect(right - width, top, right, top + height);
+            boolean free = true;
+            for (Rect other : others) {
+                if (Rect.intersects(slot, other)) {
+                    free = false;
+                    break;
+                }
+            }
+            if (free) return slot;
+        }
         final int top = topInset + margin;
-        return new Rect(left, top, left + width, top + height);
+        return new Rect(displayWidth - margin - width, top, displayWidth - margin, top + height);
+    }
+
+    /**
+     * Opens an app as a small floating window: its running task if it has one, else a new one.
+     */
+    public static void launchApp(Context context, ComponentName component, UserHandle user) {
+        final WindowMetrics metrics =
+                context.getSystemService(WindowManager.class).getCurrentWindowMetrics();
+        final Rect display = metrics.getBounds();
+        final int top = metrics.getWindowInsets()
+                .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
+        int taskId = -1;
+        for (ActivityManager.RunningTaskInfo info
+                : ActivityManagerWrapper.getInstance().getRunningTasks(false)) {
+            final ComponentName base = info.baseActivity != null ? info.baseActivity
+                    : info.baseIntent != null ? info.baseIntent.getComponent() : null;
+            if (base != null && info.userId == user.getIdentifier()
+                    && base.getPackageName().equals(component.getPackageName())
+                    && info.getActivityType() == ACTIVITY_TYPE_STANDARD) {
+                taskId = info.taskId;
+                break;
+            }
+        }
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchWindowingMode(WINDOWING_MODE_FREEFORM);
+        options.setLaunchBounds(slotBounds(context, display.width(), display.height(), top,
+                taskId));
+        if (taskId != -1
+                && ActivityManagerWrapper.getInstance().startActivityFromRecents(taskId, options)) {
+            return;
+        }
+        final LauncherApps apps = context.getSystemService(LauncherApps.class);
+        if (apps != null) apps.startMainActivity(component, user, null, options.toBundle());
     }
 
     public static void launch(int taskId, Rect bounds, Runnable onShown) {
@@ -198,6 +258,8 @@ public final class PenguinFloatTargets {
             }
             final SurfaceControl leash = task.getLeash();
             final Rect to = new Rect(task.getEndAbsBounds());
+            // Round from the first frame; WM Shell keeps the same radius once it takes over.
+            final float radius = 18 * Resources.getSystem().getDisplayMetrics().density;
             // Where the window sits while the transition animates; the leash may still be at
             // its old full screen spot, so always place it, even when nothing needs to move.
             float animX = task.getEndRelOffset().x;
@@ -212,21 +274,24 @@ public final class PenguinFloatTargets {
             final SurfaceControl.Transaction done = new SurfaceControl.Transaction()
                     .setMatrix(leash, 1, 0, 0, 1)
                     .setPosition(leash, task.getEndRelOffset().x, task.getEndRelOffset().y)
-                    .setWindowCrop(leash, to.width(), to.height());
+                    .setWindowCrop(leash, to.width(), to.height())
+                    .setCornerRadius(leash, radius);
             t.setWindowCrop(leash, to.width(), to.height());
             final float sx = mFrom.isEmpty() ? 1f : (float) mFrom.width() / to.width();
             final float sy = mFrom.isEmpty() ? 1f : (float) mFrom.height() / to.height();
             final float dx = mFrom.isEmpty() ? 0f : mFrom.left - to.left;
             final float dy = mFrom.isEmpty() ? 0f : mFrom.top - to.top;
             if (dx == 0 && dy == 0 && sx == 1f && sy == 1f) {
-                t.setMatrix(leash, 1, 0, 0, 1).setPosition(leash, animX, animY);
+                t.setMatrix(leash, 1, 0, 0, 1).setPosition(leash, animX, animY)
+                        .setCornerRadius(leash, radius);
                 t.apply();
                 finish(finishCallback, done);
                 return;
             }
             final float x = animX;
             final float y = animY;
-            t.setMatrix(leash, sx, 0, 0, sy).setPosition(leash, x + dx, y + dy);
+            t.setMatrix(leash, sx, 0, 0, sy).setPosition(leash, x + dx, y + dy)
+                    .setCornerRadius(leash, radius / sx);
             t.apply();
             mAnimator = ValueAnimator.ofFloat(0f, 1f);
             mAnimator.setDuration(320);
@@ -237,7 +302,9 @@ public final class PenguinFloatTargets {
                 }
                 final float f = (float) a.getAnimatedValue();
                 final SurfaceControl.Transaction step = new SurfaceControl.Transaction();
-                step.setMatrix(leash, sx + (1f - sx) * f, 0, 0, sy + (1f - sy) * f);
+                final float scaleX = sx + (1f - sx) * f;
+                step.setMatrix(leash, scaleX, 0, 0, sy + (1f - sy) * f);
+                step.setCornerRadius(leash, radius / scaleX);
                 step.setPosition(leash, x + dx * (1f - f), y + dy * (1f - f));
                 step.apply();
             });
@@ -275,6 +342,7 @@ public final class PenguinFloatTargets {
         }
     }
 
+    private static final String TAG = "PenguinFloatTargets";
     private static final Object ROOT_TAG = new Object();
     private static WeakReference<PenguinFloatTargets> sActive;
     private static final long REMOVE_TIMEOUT_MS = 2000;
@@ -297,6 +365,9 @@ public final class PenguinFloatTargets {
     private boolean mStartingExit;
     private boolean mDestroyed;
     private boolean mDetaching;
+    private boolean mFloatsHidden;
+    private static boolean sTargetsHideFloats;
+    private static boolean sOverviewHidesFloats;
 
     public PenguinFloatTargets(ViewGroup parent, int topInset) {
         mParent = parent;
@@ -402,7 +473,7 @@ public final class PenguinFloatTargets {
         if (target != NONE) {
             mRoot.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
-        SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(target != NONE);
+        setFloatsHidden(target != NONE);
         animateTargets();
         return mTarget;
     }
@@ -434,7 +505,7 @@ public final class PenguinFloatTargets {
         cancelSprings();
         mHiding = true;
         mTarget = NONE;
-        SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(false);
+        setFloatsHidden(false);
         mRoot.postDelayed(mRemoveFallback, REMOVE_TIMEOUT_MS);
         mStartingExit = true;
         mSplit.animateTo(exitBounds(SPLIT), 0f, false);
@@ -461,7 +532,29 @@ public final class PenguinFloatTargets {
         if (sActive != null && sActive.get() == this) {
             sActive = null;
         }
-        SystemUiProxy.INSTANCE.get(mContext).setFloatingTasksHidden(false);
+        setFloatsHidden(false);
+    }
+
+    /** Hides floating windows over a target; Overview may still keep them hidden after. */
+    private void setFloatsHidden(boolean hidden) {
+        if (mFloatsHidden == hidden) return;
+        mFloatsHidden = hidden;
+        sTargetsHideFloats = hidden;
+        pushFloatsHidden(mContext);
+    }
+
+    /** Overview hides floating windows while their cards are shown. */
+    public static void setOverviewHidesFloats(Context context, boolean hidden) {
+        sOverviewHidesFloats = hidden;
+        pushFloatsHidden(context);
+    }
+
+    // The shell keeps one hidden state: send it what both the targets and Overview want.
+    private static void pushFloatsHidden(Context context) {
+        Log.d(TAG, "floats hidden: targets=" + sTargetsHideFloats
+                + " overview=" + sOverviewHidesFloats);
+        SystemUiProxy.INSTANCE.get(context)
+                .setFloatingTasksHidden(sTargetsHideFloats || sOverviewHidesFloats);
     }
 
     private void cancelSprings() {

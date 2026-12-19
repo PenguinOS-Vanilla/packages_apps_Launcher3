@@ -2921,7 +2921,8 @@ public abstract class AbsSwipeUpHandler<
 
             @Override
             public float getEndRadius(RectF cropRectF) {
-                return radius;
+                // In window pixels: the window lands scaled down to the target.
+                return target.width() > 0 ? radius * cropRectF.width() / target.width() : radius;
             }
 
             @Override

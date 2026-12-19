@@ -150,9 +150,6 @@ public final class Utilities {
     public static final String LENS_URI = "google://lens";
     public static final String LENS_SHARE_ACTIVITY = "com.google.android.apps.search.lens.LensShareEntryPointActivity";
 
-    private static final String FREEFORM_PACKAGE = "com.libremobileos.freeform";
-    private static final String FREEFORM_INTENT = "com.libremobileos.freeform.START_FREEFORM";
-
     /**
      * Returns true if theme is dark.
      */
@@ -1007,25 +1004,6 @@ public final class Utilities {
             return false;
         }
         return ActivityInfo.isResizeableMode(info.resizeMode);
-    }
-
-    public static void startLmoFreeform(Context context, ComponentName activity,
-            int userId, int taskId) {
-        final Intent intent = new Intent(FREEFORM_INTENT)
-                .setPackage(FREEFORM_PACKAGE)
-                .putExtra("packageName", activity.getPackageName())
-                .putExtra("activityName", activity.getClassName())
-                .putExtra("userId", userId)
-                .putExtra("taskId", taskId);
-        context.sendBroadcast(intent);
-    }
-
-    public static void startLmoFreeform(Context context, ComponentName activity, int userId) {
-        startLmoFreeform(context, activity, userId, -1);
-    }
-
-    public static void startLmoFreeform(Context context, ComponentName activity) {
-        startLmoFreeform(context, activity, UserHandle.myUserId());
     }
 
     public static boolean blurBackgroundAtAppLaunch(Context context) {

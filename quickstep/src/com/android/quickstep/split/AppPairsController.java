@@ -254,6 +254,51 @@ public class AppPairsController {
     }
 
     /**
+     * Saves two split screen apps, given by their components, as an app pair on the workspace.
+     * {@code done} hears whether it was added; nothing is added when an app has no launcher
+     * entry.
+     */
+    public void saveAppPair(List<ComponentKey> keys, int snapPosition, Consumer<Boolean> done) {
+        if (!isPersistentSnapPosition(snapPosition)) {
+            snapPosition = SNAP_TO_2_50_50;
+        }
+        List<WorkspaceItemInfo> apps = new java.util.ArrayList<>();
+        for (ComponentKey key : keys) {
+            AppInfo appInfo = mSplitScreenAppResolver.resolveAppInfoByComponent(key);
+            if (appInfo == null) {
+                Log.w(TAG, "saveAppPair: no app for " + key);
+                done.accept(false);
+                return;
+            }
+            apps.add(appInfo.makeWorkspaceItem(mContext.asContext()));
+        }
+        for (int i = 0; i < apps.size(); i++) {
+            apps.get(i).rank = encodeRank(getIndex(i), snapPosition);
+        }
+        AppPairInfo newAppPair = new AppPairInfo(apps);
+        IconCache iconCache = LauncherAppState.getInstance(mContext.asContext()).getIconCache();
+        MODEL_EXECUTOR.execute(() -> {
+            newAppPair.getAppContents().forEach(member -> {
+                member.title = "";
+                member.bitmap = iconCache.getDefaultIcon(newAppPair.user);
+                iconCache.getTitleAndIcon(member, member.getMatchingLookupFlag());
+            });
+            MAIN_EXECUTOR.execute(() -> {
+                Launcher launcher = mSplitScreenAppResolver.getLauncher();
+                LauncherAccessibilityDelegate delegate = launcher == null
+                        ? null : launcher.getAccessibilityDelegate();
+                if (delegate == null) {
+                    done.accept(false);
+                    return;
+                }
+                delegate.addToWorkspace(newAppPair, true, done::accept);
+                mStatsLogManager.logger().withItemInfo(newAppPair)
+                        .log(StatsLogManager.LauncherEvent.LAUNCHER_APP_PAIR_SAVE);
+            });
+        });
+    }
+
+    /**
      * Launches an app pair by searching the RecentsModel for running instances of each app, and
      * staging either those running instances or launching the apps as new Intents.
      *

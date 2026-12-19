@@ -185,6 +185,7 @@ import com.android.quickstep.GestureState;
 import com.android.quickstep.HighResLoadingState;
 import com.android.quickstep.OverviewCommandHelper;
 import com.android.quickstep.OverviewComponentObserver;
+import com.android.quickstep.PenguinFloatTargets;
 import com.android.quickstep.RecentsAnimationController;
 import com.android.quickstep.RecentsAnimationTargets;
 import com.android.quickstep.RecentsFilterState;
@@ -1574,6 +1575,10 @@ public abstract class RecentsView<
     public void setOverviewStateEnabled(boolean enabled) {
         if (mOverviewStateEnabled && !enabled) {
             mHelper.startPreloading();
+        }
+        if (mOverviewStateEnabled != enabled) {
+            // Floating windows step aside while their cards are shown.
+            PenguinFloatTargets.setOverviewHidesFloats(getContext(), enabled);
         }
         mOverviewStateEnabled = enabled;
         updateTaskStackListenerState();

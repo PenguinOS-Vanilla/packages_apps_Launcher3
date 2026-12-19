@@ -58,7 +58,6 @@ import static com.android.launcher3.popup.SystemShortcut.APP_INFO;
 import static com.android.launcher3.popup.SystemShortcut.APP_LOCK;
 import static com.android.launcher3.popup.SystemShortcut.BUBBLE_SHORTCUT;
 import static com.android.launcher3.popup.SystemShortcut.DONT_SUGGEST_APP;
-import static com.android.launcher3.popup.SystemShortcut.FLOATING;
 import static com.android.launcher3.popup.SystemShortcut.INSTALL;
 import static com.android.launcher3.popup.SystemShortcut.KILL_APP;
 import static com.android.launcher3.popup.SystemShortcut.PRIVATE_PROFILE_INSTALL;
@@ -212,6 +211,7 @@ import com.android.launcher3.views.FloatingIconView;
 import com.android.quickstep.AbsSwipeUpHandler;
 import com.android.quickstep.BaseContainerInterface;
 import com.android.quickstep.LaunchInDesktopShortcut;
+import com.android.quickstep.PenguinFloatShortcut;
 import com.android.quickstep.LauncherActivityInterface;
 import com.android.quickstep.OverviewComponentObserver;
 import com.android.quickstep.OverviewComponentObserver.OverviewChangeListener;
@@ -223,6 +223,7 @@ import com.android.quickstep.cos.CosClockPlacer;
 import com.android.quickstep.fallback.RecentsState;
 import com.android.quickstep.fallback.RecentsStateUtilsKt;
 import com.android.quickstep.split.SplitScreenAppResolver;
+import com.android.quickstep.split.PenguinAppPairReceiver;
 import com.android.quickstep.split.SplitSelectStateController;
 import com.android.quickstep.split.SplitToWorkspaceController;
 import com.android.quickstep.split.SplitWithKeyboardShortcutController;
@@ -319,6 +320,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
     private PendingSplitSelectInfo mPendingSplitSelectInfo = null;
 
     private CosClockPlacer mCosClockPlacer;
+    private PenguinAppPairReceiver mAppPairReceiver;
 
     @Nullable
     private DesktopRecentsTransitionController mDesktopRecentsTransitionController;
@@ -610,7 +612,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
         shortcuts.addAll(getSplitShortcuts());
         shortcuts.add(UNINSTALL);
         shortcuts.add(WellbeingModel.PAUSE_APPS);
-        shortcuts.add(FLOATING);
+        shortcuts.add(PenguinFloatShortcut.FACTORY);
         shortcuts.add(LaunchInDesktopShortcut.FACTORY);
         shortcuts.add(WIDGETS);
         shortcuts.add(KILL_APP);
@@ -720,6 +722,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
 
     @Override
     public void onDestroy() {
+        if (mAppPairReceiver != null) {
+            mAppPairReceiver.unregister();
+            mAppPairReceiver = null;
+        }
         if (mCosClockPlacer != null) {
             mCosClockPlacer.destroy();
             mCosClockPlacer = null;
@@ -888,6 +894,9 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
         OverviewComponentObserver.INSTANCE.get(this)
                 .addOverviewChangeListener(mOverviewChangeListener);
         new TraceStateLoggerHelper(this).startTraceStateLogger();
+        mAppPairReceiver = new PenguinAppPairReceiver(this,
+                mSplitSelectStateController.getAppPairsController());
+        mAppPairReceiver.register();
 
         AppDatabase.INSTANCE.get(this).checkpointSync();
         mCosClockPlacer = new CosClockPlacer(this);

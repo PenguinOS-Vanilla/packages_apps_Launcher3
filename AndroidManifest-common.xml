@@ -95,7 +95,6 @@
     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
 
     <!-- Floating window -->
-    <uses-permission android:name="com.libremobileos.permission.START_FREEFORM" />
 
     <permission
         android:name="${applicationId}.permission.GRID_CONTROL"
