@@ -1376,7 +1376,9 @@ public abstract class AbsSwipeUpHandler<
             return;
         }
         if (mFloatTargets == null) {
+            // The drop boxes are a phone gesture; large screens use the window controls.
             if (!PenguinFloatTargets.isEnabled(mContext)
+                    || mContainer.getDeviceProfile().getDeviceProperties().isLargeScreen()
                     || mGestureState.getRunningTask() == null
                     || mGestureState.getRunningTask().isHomeTask()) {
                 return;
