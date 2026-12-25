@@ -146,7 +146,12 @@ data class HotseatProfile(
             isVerticalBarLayout: Boolean,
             numShownHotseatIconsParam: Int,
         ): HotseatWithBorderAndSpace {
-            if (isVerticalBarLayout || deviceProperties.isTwoPanels) {
+            // Phones keep the grid's own dock count, as in PenguinDockMetrics.usesNaturalDock.
+            if (
+                isVerticalBarLayout ||
+                    deviceProperties.isTwoPanels ||
+                    !deviceProperties.isLargeScreen
+            ) {
                 return recalculateGridHotseat(
                     inv, hotseatProfileInitialValues, workspaceProfile, deviceProperties,
                     panelCount, isScalableGrid, isVerticalBarLayout, numShownHotseatIconsParam,

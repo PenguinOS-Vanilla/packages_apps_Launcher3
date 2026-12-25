@@ -28,6 +28,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HotseatWidthCalculationTest : FakeInvariantDeviceProfileTest() {
 
+    /** Phones show the grid's dock count even when larger themed icons leave narrow gaps. */
+    @Test
+    fun phone_keeps_grid_hotseat_count_with_large_icons() {
+        initializeVarsForPhone()
+        inv.iconSize = FloatArray(4) { 72f }
+        inv.numDatabaseHotseatIcons = 20
+
+        assertThat(newDP().hotseatProfile.numShownIcons).isEqualTo(4)
+    }
+
     /**
      * This is a case when after setting the hotseat, the space needs to be recalculated but it
      * doesn't need to change QSB width or remove icons
