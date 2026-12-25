@@ -383,7 +383,8 @@ constructor(
 
     /**
      * Adds the {@param info} to {@param dataModel} if it does not overlap with any other item,
-     * otherwise marks it for deletion.
+     * otherwise marks it for deletion. An item beyond the current grid is left out but kept in the
+     * database, as the grid can change while its old database is still loading.
      */
     fun checkAndAddItem(
         info: ItemInfo,
@@ -395,7 +396,10 @@ constructor(
             // get skipped
             ShortcutKey.fromItemInfo(info)
         }
-        if (checkItemPlacement(info)) {
+        // Read once: the main thread can change the grid at any time.
+        val countX = idp.numColumns
+        val countY = idp.numRows
+        if (checkItemPlacement(info, countX, countY)) {
             logger?.addLog(
                 Log.DEBUG,
                 TAG,
@@ -412,13 +416,18 @@ constructor(
                 findOrMakeFolder(info.container, loadedItems).add(info)
             }
             restoreEventLogger?.logSingleFavoritesItemRestored(info.itemType)
-        } else if (info.id != ItemInfo.NO_ID) {
+        } else if (info.id != ItemInfo.NO_ID && !info.isBeyondGrid(countX, countY)) {
             markDeleted("Item position overlap", RestoreError.OVERLAPPING_ITEM)
         }
     }
 
     /** check & update map of what's occupied; used to discard overlapping/invalid items */
-    fun checkItemPlacement(item: ItemInfo): Boolean {
+    @JvmOverloads
+    fun checkItemPlacement(
+        item: ItemInfo,
+        countX: Int = idp.numColumns,
+        countY: Int = idp.numRows,
+    ): Boolean {
         val containerIndex = item.screenId
         if (item.container == CONTAINER_HOTSEAT) {
             val hotseatOccupancy = occupied[CONTAINER_HOTSEAT]
@@ -453,8 +462,6 @@ constructor(
             return true
         }
 
-        val countX = idp.numColumns
-        val countY = idp.numRows
         if (
             item.container == CONTAINER_DESKTOP && item.cellX < 0 ||
                 item.cellY < 0 ||
@@ -505,5 +512,11 @@ constructor(
 
         private fun Int.isHotseatOrDesktopContainer() =
             this == CONTAINER_HOTSEAT || this == CONTAINER_DESKTOP
+
+        private fun ItemInfo.isBeyondGrid(countX: Int, countY: Int) =
+            container == CONTAINER_DESKTOP &&
+                cellX >= 0 &&
+                cellY >= 0 &&
+                (cellX + spanX > countX || cellY + spanY > countY)
     }
 }
