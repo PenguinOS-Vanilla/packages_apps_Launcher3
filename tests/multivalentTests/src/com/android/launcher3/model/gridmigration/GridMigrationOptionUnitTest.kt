@@ -61,6 +61,18 @@ class GridMigrationOptionUnitTest {
         }
     }
 
+    @Test
+    fun canMigrateBetween5x7Or6x6AndOtherPhoneGrids() {
+        for ((columns, rows) in listOf(5 to 7, 6 to 6)) {
+            val largeGrid = GridMigrationOption.from(columns, rows)!!
+            for ((otherColumns, otherRows) in listOf(2 to 2, 4 to 6, 5 to 5, 5 to 6)) {
+                val otherGrid = GridMigrationOption.from(otherColumns, otherRows)!!
+                assert(largeGrid.canMigrate(otherGrid, isAfterRestore = false))
+                assert(otherGrid.canMigrate(largeGrid, isAfterRestore = false))
+            }
+        }
+    }
+
     /* Here we're going from a phone grid to a non-existent grid and isAfterRestore is false */
     @Test
     fun canMigrateFrom4x5To7x7NotAfterRestoreShouldReturnFalse() {

@@ -25,6 +25,7 @@ import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import com.android.launcher3.GridType.Companion.GRID_TYPE_ANY
 import com.android.launcher3.InvariantDeviceProfile.TYPE_PHONE
+import com.android.launcher3.LauncherFiles.LAUNCHER_6_BY_6_DB
 import com.android.launcher3.LauncherSettings.Favorites.TABLE_NAME
 import com.android.launcher3.celllayout.board.CellLayoutBoard
 import com.android.launcher3.dagger.LauncherComponentProvider.appComponent
@@ -181,6 +182,25 @@ class GridMigrationTest {
             validateDb(dst)
             compare(dst, target, src)
             verify(modelDelegate).gridMigrationComplete(src.gridState, dst.gridState)
+        }
+    }
+
+    /** 6x6 used to share the 5x5 database, so the first migration keeps every icon in place. */
+    @Test
+    fun `5x5 to 6x6 keeps the layout the first time`() {
+        val gridState = DeviceGridState(5, 5, 5, TYPE_PHONE, DB_FILE, GRID_TYPE_ANY)
+        val dst =
+            GridMigrationData(
+                null,
+                DeviceGridState(6, 6, 5, TYPE_PHONE, LAUNCHER_6_BY_6_DB, GRID_TYPE_ANY),
+            )
+        runTest(
+            src = GridMigrationData(DB_FILE, gridState),
+            dst = dst,
+            target = GridMigrationData(DB_FILE, gridState),
+        )
+        assert(dst.dbHelper.generateNewItemId() > dst.readEntries().maxOf { it.id }) {
+            "A new icon would reuse the id of a copied one"
         }
     }
 
