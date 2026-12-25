@@ -164,16 +164,20 @@ data class HotseatProfile(
                     numShownHotseatIconsParam,
                 )
             }
-            if (inv.isIosLayout && !deviceProperties.isLargeScreen) {
-                val inset = PenguinDockMetrics.iosDockInsetPx(workspaceProfile.iconSizePx)
+            // Phones keep the grid's own dock count, as in PenguinDockMetrics.usesNaturalDock.
+            if (!deviceProperties.isLargeScreen) {
                 return recalculateGridHotseat(
                         inv, hotseatProfileInitialValues, workspaceProfile, deviceProperties,
                         panelCount, isScalableGrid, isVerticalBarLayout = false,
                         numShownHotseatIconsParam,
                     )
                     .apply {
-                        widthPx -= 2 * inset
-                        borderSpace -= 2 * inset / (numShownIcons - 1)
+                        if (inv.isIosLayout) {
+                            val inset =
+                                PenguinDockMetrics.iosDockInsetPx(workspaceProfile.iconSizePx)
+                            widthPx -= 2 * inset
+                            borderSpace -= 2 * inset / (numShownIcons - 1)
+                        }
                     }
             }
             // The bottom dock shows as many pinned apps as the width fits.
