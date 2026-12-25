@@ -21,6 +21,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Point
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.android.launcher3.LauncherFiles.LAUNCHER_5_BY_7_DB
+import com.android.launcher3.LauncherFiles.LAUNCHER_6_BY_6_DB
 import com.android.launcher3.LauncherPrefs
 import com.android.launcher3.LauncherSettings
 import com.android.launcher3.LauncherSettings.Favorites
@@ -80,8 +82,17 @@ constructor(
                 "$srcDeviceState\ndestDeviceState: $destDeviceState",
         )
 
+        // 5x7 and 6x6 used to share the previous grid's database, so the first time they take over
+        // that layout as it is. After that they keep their own, like any other grid.
+        val hadSharedDb = destDeviceState.dbFile in listOf(LAUNCHER_5_BY_7_DB, LAUNCHER_6_BY_6_DB)
+        val shouldKeepLayout =
+            hadSharedDb &&
+                srcDeviceState.columns <= destDeviceState.columns &&
+                srcDeviceState.rows <= destDeviceState.rows &&
+                DatabaseUtils.queryNumEntries(target.writableDatabase, TABLE_NAME) == 0L
         val shouldMigrateToStrtictlyTallerGrid =
-            shouldMigrateToStrictlyTallerGrid(srcDeviceState, destDeviceState)
+            shouldKeepLayout ||
+                (!hadSharedDb && shouldMigrateToStrictlyTallerGrid(srcDeviceState, destDeviceState))
         if (shouldMigrateToStrtictlyTallerGrid) {
             copyTable(source, TABLE_NAME, target.writableDatabase, TABLE_NAME, context)
             // The copied ids are taken now, so new icons must not reuse them.
@@ -106,7 +117,7 @@ constructor(
                     Log.d(TAG, "Migrating to strictly taller grid")
                     shiftWorkspaceByXCells(
                         target.writableDatabase,
-                        (destDeviceState.rows - srcDeviceState.rows),
+                        if (shouldKeepLayout) 0 else destDeviceState.rows - srcDeviceState.rows,
                         TABLE_NAME,
                     )
 
@@ -271,12 +282,17 @@ constructor(
     ) {
         val srcWorkspaceItems = srcReader.loadAllWorkspaceEntries()
 
-        val dstWorkspaceItems = destReader.loadAllWorkspaceEntries()
+        // Icons beyond this grid, left there when 5x7 or 6x6 shared its database, are placed again.
+        val (dstWorkspaceItems, dstItemsBeyondGrid) =
+            destReader.loadAllWorkspaceEntries().partition {
+                it.cellX + it.spanX <= targetSize.x && it.cellY + it.spanY <= targetSize.y
+            }
 
         val toBeRemoved = IntArray()
 
         val workspaceToBeAdded = getItemsToBeAdded(srcWorkspaceItems, dstWorkspaceItems)
         toBeRemoved.addAll(getItemsToBeRemoved(srcWorkspaceItems, dstWorkspaceItems))
+        toBeRemoved.addAll(getItemsToBeRemoved(emptyList(), dstItemsBeyondGrid))
 
         if (DEBUG) {
             Log.d(

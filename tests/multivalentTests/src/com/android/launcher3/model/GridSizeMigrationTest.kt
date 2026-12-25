@@ -930,6 +930,28 @@ class GridSizeMigrationTest {
     }
 
     @Test
+    fun migrateToSmallerGrid_placesIconsLeftBeyondItAgain() {
+        // 6x6 used to share the 5x5 database, so both have the icon in column 6.
+        for (table in listOf(TMP_TABLE, TABLE_NAME)) {
+            addItem(ITEM_TYPE_APPLICATION, 1, CONTAINER_DESKTOP, 0, 0, testPackage1, 1, table)
+            addItem(ITEM_TYPE_APPLICATION, 1, CONTAINER_DESKTOP, 5, 2, testPackage2, 2, table)
+        }
+
+        context.appComponent.createNewGridSizeMigrationLogic().migrateWorkspace(
+            DbReader(db, TMP_TABLE, context),
+            DbReader(db, TABLE_NAME, context),
+            dbHelper,
+            Point(5, 5),
+            mutableListOf(),
+        )
+
+        val icons = DbReader(db, TABLE_NAME, context).loadAllWorkspaceEntries()
+        assertThat(icons).hasSize(2)
+        assertThat(icons.all { it.cellX < 5 && it.cellY < 5 }).isTrue()
+        assertThat(icons.count { it.screenId == 1 && it.cellX == 0 && it.cellY == 0 }).isEqualTo(1)
+    }
+
+    @Test
     fun resizedFolderMigration_keepsFootprintAndContents() {
         verifyResizedFolderMigration(2, 3, Point(4, 4), 2, 3)
     }
