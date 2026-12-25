@@ -351,6 +351,33 @@ public class LoaderCursorTest {
         verify(mockRestoreLogger, never()).logSingleFavoritesItemRestoreFailed(anyInt(), any());
     }
 
+    @Test
+    public void checkAndAddItem_onlyItemsBeyondGridAreKeptInDb() {
+        LauncherRestoreEventLogger mockRestoreLogger = mock(LauncherRestoreEventLogger.class);
+        LoaderCursor loaderCursor = mContext.getAppComponent().getLoaderCursorFactory()
+                .createLoaderCursor(
+                        mCursor,
+                        mContext.getAppComponent().getUserCache().getUserManagerState(),
+                        mockRestoreLogger);
+        mIDP.numRows = 2;
+        mIDP.numColumns = 2;
+        initCursor(ITEM_TYPE_APPLICATION, "app");
+        loaderCursor.moveToNext();
+        IntSparseArrayMap<ItemInfo> loadedItems = new IntSparseArrayMap<>();
+
+        // An icon from a 5x5 grid is not shown on 2x2, but it is not deleted either.
+        ItemInfo beyondGrid = newItemInfo(4, 4, 1, 1, CONTAINER_DESKTOP, 1);
+        beyondGrid.id = 1;
+        loaderCursor.checkAndAddItem(beyondGrid, loadedItems, null);
+        assertFalse(loadedItems.containsKey(1));
+        verify(mockRestoreLogger, never()).logSingleFavoritesItemRestoreFailed(anyInt(), any());
+
+        // An invalid position is still deleted.
+        ItemInfo invalid = newItemInfo(-1, 0, 1, 1, CONTAINER_DESKTOP, 1);
+        invalid.id = 2;
+        loaderCursor.checkAndAddItem(invalid, loadedItems, null);
+        verify(mockRestoreLogger).logSingleFavoritesItemRestoreFailed(anyInt(), any());
+    }
 
     private ItemInfo newItemInfo(int cellX, int cellY, int spanX, int spanY,
             int container, int screenId) {
