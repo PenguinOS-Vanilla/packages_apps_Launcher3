@@ -16,6 +16,7 @@
 package com.android.launcher3.model
 
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Point
 import android.util.Log
@@ -83,6 +84,15 @@ constructor(
             shouldMigrateToStrictlyTallerGrid(srcDeviceState, destDeviceState)
         if (shouldMigrateToStrtictlyTallerGrid) {
             copyTable(source, TABLE_NAME, target.writableDatabase, TABLE_NAME, context)
+            // The copied ids are taken now, so new icons must not reuse them.
+            target.updateMaxId(
+                DatabaseUtils.longForQuery(
+                        target.writableDatabase,
+                        "SELECT MAX(${Favorites._ID}) FROM $TABLE_NAME",
+                        null,
+                    )
+                    .toInt()
+            )
         } else {
             copyTable(source, TABLE_NAME, target.writableDatabase, TMP_TABLE, context)
         }
