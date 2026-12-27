@@ -164,6 +164,18 @@ data class HotseatProfile(
                     numShownHotseatIconsParam,
                 )
             }
+            if (inv.isIosLayout && !deviceProperties.isLargeScreen) {
+                val inset = PenguinDockMetrics.iosDockInsetPx(workspaceProfile.iconSizePx)
+                return recalculateGridHotseat(
+                        inv, hotseatProfileInitialValues, workspaceProfile, deviceProperties,
+                        panelCount, isScalableGrid, isVerticalBarLayout = false,
+                        numShownHotseatIconsParam,
+                    )
+                    .apply {
+                        widthPx -= 2 * inset
+                        borderSpace -= 2 * inset / (numShownIcons - 1)
+                    }
+            }
             // The bottom dock shows as many pinned apps as the width fits.
             val dockPinned =
                 PenguinDockMetrics.pinnedCapacity(

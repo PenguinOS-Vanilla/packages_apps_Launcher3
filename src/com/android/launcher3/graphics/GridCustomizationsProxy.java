@@ -61,9 +61,11 @@ import com.android.launcher3.shapes.ShapesProvider;
 import com.android.launcher3.util.ApiWrapper;
 import com.android.launcher3.util.ContentProviderProxy.ProxyProvider;
 import com.android.launcher3.util.DaggerSingletonTracker;
+import com.android.launcher3.util.IosLayout;
 import com.android.launcher3.util.RunnableList;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
@@ -222,7 +224,10 @@ public class GridCustomizationsProxy implements ProxyProvider {
                 MatrixCursor cursor = new MatrixCursor(new String[]{
                         KEY_NAME, KEY_GRID_TITLE, KEY_ROWS, KEY_COLS, KEY_PREVIEW_COUNT,
                         KEY_IS_DEFAULT, KEY_GRID_ICON_ID});
-                List<GridOption> gridOptionList = mIdp.parseAllGridOptions(mContext);
+                // The iOS layout is a preset in the home settings, not a grid size of its own.
+                List<GridOption> gridOptionList = new ArrayList<>(
+                        mIdp.parseAllGridOptions(mContext));
+                gridOptionList.removeIf(option -> IosLayout.isIosGrid(option.name));
                 if (gridOptionList.isEmpty()) {
                     Log.e(TAG, "query: No grid options are available, returning null.");
                     return null;

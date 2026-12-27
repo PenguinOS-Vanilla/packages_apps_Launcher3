@@ -79,6 +79,7 @@ import com.android.launcher3.model.DeviceGridState;
 import com.android.launcher3.testing.shared.ResourceUtils;
 import com.android.launcher3.util.DaggerSingletonObject;
 import com.android.launcher3.util.DaggerSingletonTracker;
+import com.android.launcher3.util.IosLayout;
 import com.android.launcher3.util.ListenableDiffAwareRef;
 import com.android.launcher3.util.LooperExecutor;
 import com.android.launcher3.util.Partner;
@@ -249,6 +250,8 @@ public class InvariantDeviceProfile {
      * Fixed landscape mode is the landscape on the phones.
      */
     public boolean isFixedLandscape = false;
+
+    public boolean isIosLayout = false;
 
     @GridType
     public int gridType;
@@ -421,6 +424,7 @@ public class InvariantDeviceProfile {
 
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         GridOption closestProfile = displayOption.grid;
+        isIosLayout = IosLayout.isIosGrid(closestProfile.name);
         numRows = closestProfile.numRows;
         numColumns = closestProfile.numColumns;
         numSearchContainerColumns = closestProfile.numSearchContainerColumns;

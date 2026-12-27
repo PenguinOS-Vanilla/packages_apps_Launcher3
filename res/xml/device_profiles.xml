@@ -187,6 +187,7 @@
         <display-option
             launcher:allAppsBorderSpace="16"
             launcher:allAppsCellHeight="104"
+            launcher:allAppsCellWidth="80"
             launcher:borderSpace="16"
             launcher:canBeDefault="false"
             launcher:horizontalMargin="22"
@@ -198,6 +199,45 @@
             launcher:minHeightDps="838"
             launcher:minWidthDps="367"
             launcher:name="Pixel 2021"/>
+
+    </grid-option>
+
+    <!-- iPhone proportions: icons 18.6% and icon pitch 23.6% of the screen width. -->
+    <grid-option
+        launcher:name="ios_4_by_6"
+        launcher:numRows="6"
+        launcher:numColumns="4"
+        launcher:numFolderRows="3"
+        launcher:numFolderColumns="3"
+        launcher:numHotseatIcons="4"
+        launcher:numAllAppsColumns="4"
+        launcher:numExtendedAllAppsColumns="6"
+        launcher:numExtendedHotseatIcons="6"
+        launcher:dbFile="launcher_4_by_6.db"
+        launcher:isScalable="true"
+        launcher:inlineNavButtonsEndSpacing="@dimen/taskbar_button_margin_split"
+        launcher:devicePaddingId="@xml/paddings_ios_4x6"
+        launcher:defaultLayoutId="@xml/default_workspace_4x5"
+        launcher:deviceCategory="phone|multi_display" >
+
+        <display-option
+            launcher:allAppsBorderSpace="16"
+            launcher:allAppsCellHeight="104"
+            launcher:allAppsCellWidth="80"
+            launcher:allAppsIconSize="66"
+            launcher:allAppsIconTextSize="14"
+            launcher:borderSpace="14"
+            launcher:canBeDefault="false"
+            launcher:horizontalMargin="18.6"
+            launcher:hotseatBarBottomSpace="33"
+            launcher:iconImageSize="83"
+            launcher:iconSizeLandscape="54"
+            launcher:iconTextSize="13"
+            launcher:minCellHeight="83"
+            launcher:minCellWidth="83"
+            launcher:minHeightDps="838"
+            launcher:minWidthDps="367"
+            launcher:name="iPhone"/>
 
     </grid-option>
 
@@ -348,6 +388,54 @@
             launcher:startAlignTaskbar="true"
             launcher:startAlignTaskbarLandscape="true"
             launcher:canBeDefault="true" />
+
+    </grid-option>
+
+    <!-- iPadOS keeps the same icons in both orientations and spreads them over the screen. -->
+    <grid-option
+        launcher:name="ipad_6_by_5"
+        launcher:numRows="5"
+        launcher:numColumns="6"
+        launcher:numSearchContainerColumns="3"
+        launcher:numFolderRows="3"
+        launcher:numFolderColumns="3"
+        launcher:numHotseatIcons="6"
+        launcher:numAllAppsColumns="6"
+        launcher:isScalable="true"
+        launcher:inlineNavButtonsEndSpacing="@dimen/taskbar_button_margin_6_5"
+        launcher:devicePaddingId="@xml/paddings_ipad_6x5"
+        launcher:dbFile="launcher_6_by_5.db"
+        launcher:defaultLayoutId="@xml/default_workspace_6x5"
+        launcher:deviceCategory="tablet" >
+
+        <display-option
+            launcher:name="iPad"
+            launcher:minWidthDps="900"
+            launcher:minHeightDps="820"
+            launcher:minCellHeight="74"
+            launcher:minCellWidth="74"
+            launcher:iconImageSize="74"
+            launcher:iconTextSize="14"
+            launcher:borderSpaceHorizontal="64"
+            launcher:borderSpaceVertical="116"
+            launcher:borderSpaceLandscapeHorizontal="101"
+            launcher:borderSpaceLandscapeVertical="56"
+            launcher:horizontalMargin="66"
+            launcher:horizontalMarginLandscape="160"
+            launcher:allAppsCellWidth="96"
+            launcher:allAppsCellHeight="142"
+            launcher:allAppsCellWidthLandscape="126"
+            launcher:allAppsCellHeightLandscape="126"
+            launcher:allAppsIconSize="60"
+            launcher:allAppsIconTextSize="14"
+            launcher:allAppsBorderSpaceHorizontal="8"
+            launcher:allAppsBorderSpaceVertical="16"
+            launcher:allAppsBorderSpaceLandscape="16"
+            launcher:hotseatBarBottomSpace="40"
+            launcher:hotseatQsbSpace="0"
+            launcher:startAlignTaskbar="true"
+            launcher:startAlignTaskbarLandscape="true"
+            launcher:canBeDefault="false" />
 
     </grid-option>
 

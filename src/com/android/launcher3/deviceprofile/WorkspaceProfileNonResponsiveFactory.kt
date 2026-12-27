@@ -23,6 +23,7 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.util.DisplayMetrics
 import com.android.launcher3.InvariantDeviceProfile
+import com.android.launcher3.LauncherPrefs
 import com.android.launcher3.R
 import com.android.launcher3.Utilities
 import com.android.launcher3.Utilities.getIconSizeWithOverlap
@@ -523,7 +524,11 @@ object WorkspaceProfileNonResponsiveFactory {
         // Icon scale should never exceed 1, otherwise pixellation may occur.
         val iconScale = min(1f, scale)
         val cellScaleToFit = scale
-        val iconTextSizePx = pxFromSp(inv.iconTextSize[typeIndex], metrics)
+        // The iOS cells are as high as their icon, so hidden labels must not claim space in them.
+        val reserveLabelSpace =
+            !inv.isIosLayout || LauncherPrefs.SHOW_DESKTOP_LABELS.get(context)
+        val iconTextSizePx =
+            if (reserveLabelSpace) pxFromSp(inv.iconTextSize[typeIndex], metrics) else 0
 
         val cellStyle: TypedArray =
             when {
@@ -534,7 +539,9 @@ object WorkspaceProfileNonResponsiveFactory {
                     context.obtainStyledAttributes(R.style.CellStyleDefault, R.styleable.CellStyle)
             }
         val iconDrawablePaddingOriginalPx =
-            cellStyle.getDimensionPixelSize(R.styleable.CellStyle_iconDrawablePadding, 0)
+            if (reserveLabelSpace)
+                cellStyle.getDimensionPixelSize(R.styleable.CellStyle_iconDrawablePadding, 0)
+            else 0
         cellStyle.recycle()
         // Workspace
         return when {

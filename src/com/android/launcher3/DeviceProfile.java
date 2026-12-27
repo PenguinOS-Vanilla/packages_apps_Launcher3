@@ -948,12 +948,9 @@ public class DeviceProfile {
             }
 
         } else if (mIsScalableGrid) {
-            int iconExtraSpacePx = getWorkspaceProfile().getIconSizePx() - getIconVisibleSizePx(
-                    getWorkspaceProfile().getIconSizePx());
+            // Not the QSB width, which is 0 while the dock search bar is off
             int sideSpacing =
-                    (mDeviceProperties.getAvailableWidthPx() - (
-                            getHotseatQsbWidth() + iconExtraSpacePx))
-                            / 2;
+                    (mDeviceProperties.getAvailableWidthPx() - mHotseatProfile.getWidthPx()) / 2;
             hotseatBarPadding.set(sideSpacing,
                     0,
                     sideSpacing,

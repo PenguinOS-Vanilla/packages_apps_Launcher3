@@ -673,6 +673,8 @@
     <!-- Room either side of the page dots when they show on the Search pill's glass. -->
     <dimen name="home_search_pill_dots_padding">10dp</dimen>
     <dimen name="home_search_pill_gap">14dp</dimen>
+    <!-- From the pill to the icons of the iPhone dock, whose glass reaches further up. -->
+    <dimen name="home_search_pill_ios_dock_gap">24dp</dimen>
 
     <!-- Spotlight, opened from the Search pill. -->
     <dimen name="spotlight_margin">12dp</dimen>

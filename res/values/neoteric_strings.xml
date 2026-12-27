@@ -112,9 +112,18 @@
     <!-- Row Height -->
     <string name="row_height_title">Row height</string>
 
+    <!-- iOS layout preset -->
+    <string name="ios_layout_title">iOS layout</string>
+    <string name="ios_layout_summary">Large icons without labels, spaced as on an iPhone, or as on an iPad on tablets, over a glass dock. Turning it off brings your previous layout settings back</string>
+
     <!-- Hotseat Background -->
     <string name="hotseat_bg_title">Hotseat background</string>
     <string name="hotseat_bg_summary">Add translucent background to the app dock</string>
+    <string name="hotseat_glass_title">Glass background</string>
+    <string name="hotseat_glass_summary">Blur the wallpaper behind the dock. With Liquid lens in Penguin Laboratory it turns clear and bends at the rim</string>
+    <string name="hotseat_ios_style_title">iOS style</string>
+    <string name="hotseat_ios_style_summary">Shape and light the glass dock as on iOS, without the iOS layout</string>
+    <string name="hotseat_ios_style_summary_layout">Always on in the iOS layout</string>
 
     <!-- Background opacity -->
     <string name="background_opacity_title">Background opacity</string>

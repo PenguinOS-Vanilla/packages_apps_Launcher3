@@ -49,6 +49,13 @@
         android:title="@string/interface_category_title">
 
         <SwitchPreferenceCompat
+            android:key="pref_ios_layout"
+            android:title="@string/ios_layout_title"
+            android:summary="@string/ios_layout_summary"
+            android:persistent="false"
+            launcher:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
             android:key="pref_show_statusbar"
             android:title="@string/show_statusbar_title"
             android:defaultValue="true"
@@ -179,6 +186,22 @@
             android:key="pref_show_hotseat_bg"
             android:title="@string/hotseat_bg_title"
             android:summary="@string/hotseat_bg_summary"
+            android:defaultValue="false"
+            launcher:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_hotseat_glass"
+            android:title="@string/hotseat_glass_title"
+            android:summary="@string/hotseat_glass_summary"
+            android:dependency="pref_show_hotseat_bg"
+            android:defaultValue="true"
+            launcher:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_hotseat_ios_style"
+            android:title="@string/hotseat_ios_style_title"
+            android:summary="@string/hotseat_ios_style_summary"
+            android:dependency="pref_hotseat_glass"
             android:defaultValue="false"
             launcher:iconSpaceReserved="false" />
 

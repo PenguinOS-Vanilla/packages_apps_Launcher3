@@ -40,12 +40,14 @@ import com.android.launcher3.graphics.theme.ThemePreference
 import com.android.launcher3.graphics.theme.ThemePreference.Companion.MONO_THEME_VALUE
 import com.android.launcher3.icons.DotRenderer.IconShapeInfo
 import com.android.launcher3.icons.GraphicsUtils.generateIconShape
+import com.android.launcher3.icons.IconRim
 import com.android.launcher3.icons.IconShape
 import com.android.launcher3.icons.IconThemeController
 import com.android.launcher3.shapes.IconShapeModel.Companion.DEFAULT_ICON_RADIUS
 import com.android.launcher3.shapes.ShapesProvider
 import com.android.launcher3.util.DaggerSingletonObject
 import com.android.launcher3.util.DaggerSingletonTracker
+import com.android.launcher3.util.IosLayout
 import com.android.launcher3.util.ListenableRef
 import com.android.launcher3.util.LooperExecutor
 import com.android.launcher3.util.MutableListenableRef
@@ -154,7 +156,7 @@ constructor(
             listeners.forEach { it.onThemeChanged() }
         }
         if (newState.iconShape != oldState.iconShape) {
-            _iconShapeData.dispatchValue(iconShape.createIconShape(iconShapeData.value.pathSize))
+            _iconShapeData.dispatchValue(createAppIconShape(iconShapeData.value.pathSize))
         }
     }
 
@@ -168,12 +170,21 @@ constructor(
      * via [createIconShape]
      */
     fun generateIconShape(iconSize: Int) {
-        if (iconShapeData.value.pathSize != iconSize) {
-            _iconShapeData.dispatchValue(iconShape.createIconShape(iconSize))
+        val current = iconShapeData.value
+        if (current.pathSize != iconSize || (current.rim != null) != isIosLayout) {
+            _iconShapeData.dispatchValue(createAppIconShape(iconSize))
         }
         if (fileShapeData.pathSize != iconSize) {
             fileShapeData = fileShape.createIconShape(iconSize)
         }
+    }
+
+    private val isIosLayout: Boolean
+        get() = IosLayout.isIosGrid(prefs.get(LauncherPrefs.GRID_NAME))
+
+    private fun createAppIconShape(size: Int): IconShape {
+        val shape = iconShape.createIconShape(size)
+        return if (isIosLayout) shape.copy(rim = IconRim(shape.path, size)) else shape
     }
 
     private fun parseIconState(oldState: IconState?): IconState {

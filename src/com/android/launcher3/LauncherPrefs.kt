@@ -340,6 +340,8 @@ constructor(@ApplicationContext private val encryptedContext: Context) {
         val PROMISE_ICON_IDS = nonRestorableItem(InstallSessionHelper.PROMISE_ICON_IDS, "")
         @JvmField val WORK_EDU_STEP = backedUpItem("showed_work_profile_edu", 0)
         @JvmField val SHOW_HOTSEAT_BG = backedUpItem("pref_show_hotseat_bg", false)
+        @JvmField val HOTSEAT_GLASS = backedUpItem("pref_hotseat_glass", true)
+        @JvmField val HOTSEAT_IOS_STYLE = backedUpItem("pref_hotseat_ios_style", false)
         @JvmField val SHOW_QUICKSPACE = backedUpItem("pref_quickspace", true)
         @JvmField val QUICKSPACE_BLACK_TEXT = backedUpItem("pref_quickspace_black_text", false)
 	@JvmField val QUICKSPACE_UI_STYLE = backedUpItem("pref_quickspace_style", "0")

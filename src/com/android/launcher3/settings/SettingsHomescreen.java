@@ -34,6 +34,7 @@ import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallb
 import androidx.preference.PreferenceGroup;
 import androidx.preference.PreferenceGroup.PreferencePositionCallback;
 import androidx.preference.PreferenceScreen;
+import androidx.preference.SwitchPreferenceCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.android.launcher3.BuildConfig;
@@ -44,6 +45,7 @@ import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.R;
 import com.android.launcher3.display.DisplayController;
 import com.android.launcher3.display.LauncherDisplayInfo;
+import com.android.launcher3.util.IosLayout;
 import com.android.launcher3.util.SafeCloseable;
 import com.android.launcher3.Utilities;
 import com.android.launcher3.util.SettingsCache;
@@ -111,6 +113,8 @@ public class SettingsHomescreen extends CollapsingToolbarBaseActivity
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
         if (LauncherPrefs.SHOW_HOTSEAT_BG.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.HOTSEAT_OPACITY.getSharedPrefKey().equals(key) ||
+                LauncherPrefs.HOTSEAT_GLASS.getSharedPrefKey().equals(key) ||
+                LauncherPrefs.HOTSEAT_IOS_STYLE.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.SHOW_HOTSEAT_QSB.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.UNIVERSAL_SEARCH.getSharedPrefKey().equals(key) ||
                 LauncherPrefs.UNIVERSAL_SEARCH_PLACE.getSharedPrefKey().equals(key) ||
@@ -188,6 +192,7 @@ public class SettingsHomescreen extends CollapsingToolbarBaseActivity
         private static final String KEY_QUICKSPACE_BATTERY = "pref_quickspace_battery";
 
         private static final String KEY_CLEAR_HOME_SCREEN = "pref_clear_home_screen";
+        private static final String KEY_IOS_LAYOUT = "pref_ios_layout";
 
         private ListPreference mQuickspaceStyle;
         private Preference mNeoAccent;
@@ -199,6 +204,8 @@ public class SettingsHomescreen extends CollapsingToolbarBaseActivity
         private static final String KEY_MINUS_ONE = "pref_enable_minus_one";
 
         private Preference mShowGoogleAppPref;
+        private @Nullable SwitchPreferenceCompat mIosLayout;
+        private @Nullable Preference mHotseatIosStyle;
 
         @Override
         public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -242,6 +249,18 @@ public class SettingsHomescreen extends CollapsingToolbarBaseActivity
                     screen.findPreference(LauncherPrefs.SHOW_QUICKSPACE_WEATHER_CITY.getSharedPrefKey());
             mQuickspaceWeatherText =
                     screen.findPreference(LauncherPrefs.SHOW_QUICKSPACE_WEATHER_TEXT.getSharedPrefKey());
+            mHotseatIosStyle =
+                    screen.findPreference(LauncherPrefs.HOTSEAT_IOS_STYLE.getSharedPrefKey());
+            mIosLayout = screen.findPreference(KEY_IOS_LAYOUT);
+            if (mIosLayout != null) {
+                mIosLayout.setOnPreferenceChangeListener((pref, active) -> {
+                    IosLayout.setActive(getContext(), (Boolean) active);
+                    LauncherAppState.INSTANCE.executeIfCreated(app -> app.setNeedsRestart());
+                    // The other switches on this screen changed with it.
+                    tryRecreateActivity();
+                    return true;
+                });
+            }
             Preference clearHomeScreenPref = screen.findPreference(KEY_CLEAR_HOME_SCREEN);
             if (clearHomeScreenPref != null) {
                 clearHomeScreenPref.setOnPreferenceClickListener(pref -> {
@@ -364,6 +383,15 @@ public class SettingsHomescreen extends CollapsingToolbarBaseActivity
             getPreferenceManager().getSharedPreferences()
                     .registerOnSharedPreferenceChangeListener(this);
             updateIsGoogleAppEnabled();
+            if (mIosLayout != null) {
+                mIosLayout.setChecked(IosLayout.isActive(getContext()));
+            }
+            if (mHotseatIosStyle != null) {
+                boolean iosLayout = IosLayout.isActive(getContext());
+                mHotseatIosStyle.setEnabled(!iosLayout);
+                mHotseatIosStyle.setSummary(iosLayout ? R.string.hotseat_ios_style_summary_layout
+                        : R.string.hotseat_ios_style_summary);
+            }
 
             if (mRestartOnResume) {
                 recreateActivityNow();

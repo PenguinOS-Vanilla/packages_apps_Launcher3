@@ -24,6 +24,20 @@ public final class PenguinDockMetrics {
                 && !hotseat.isQsbInline();
     }
 
+    public static boolean usesIosDock(com.android.launcher3.DeviceProfile dp) {
+        return dp.inv.isIosLayout && !dp.getDeviceProperties().isLargeScreen();
+    }
+
+    /** How far the iPhone dock's first and last icon sit inside the workspace columns. */
+    public static int iosDockInsetPx(int iconSizePx) {
+        return Math.round(iconSizePx * 0.085f);
+    }
+
+    /** Padding between the iPhone dock's icons and its edge, on every side. */
+    public static int iosDockPaddingPx(int iconSizePx) {
+        return Math.round(iconSizePx * 0.14f);
+    }
+
     /** Space between two dock icons. */
     public static int gapPx(int iconSizePx) {
         return Math.round(iconSizePx * 0.25f);
