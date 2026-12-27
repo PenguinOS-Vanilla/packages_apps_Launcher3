@@ -799,6 +799,8 @@ public abstract class RecentsView<
      */
     private int mSplitHiddenTaskViewIndex = -1;
     @Nullable
+    private RectF mSplitStartRect;
+    @Nullable
     private FloatingTaskView mSecondFloatingTaskView;
     /**
      * A fullscreen scrim that goes behind the splitscreen animation to hide color conflicts and
@@ -2124,7 +2126,9 @@ public abstract class RecentsView<
 
     protected void resetTaskVisuals(TaskView taskView) {
         taskView.resetViewTransforms();
-        taskView.setIconVisibleForGesture(mTaskIconVisible);
+        // The staged app's own card stays chip-less while the second app is picked.
+        taskView.setIconVisibleForGesture(mTaskIconVisible
+                && !(taskView == mSplitHiddenTaskView && isSplitSelectionActive()));
         taskView.setStableAlpha(mContentAlpha);
         taskView.setFullscreenProgress(mFullscreenProgress);
         taskView.setModalness(mTaskModalness);
@@ -3457,6 +3461,10 @@ public abstract class RecentsView<
                 splitAnimInitProps.getOriginalView(),
                 splitAnimInitProps.getOriginalBitmap(),
                 splitAnimInitProps.getIconDrawable(), startingTaskRect);
+        if (firstFloatingTaskView != null && mSplitStartRect != null) {
+            firstFloatingTaskView.overrideStartingPosition(mSplitStartRect);
+        }
+        mSplitStartRect = null;
         if (firstFloatingTaskView != null) {
             firstFloatingTaskView.setAlpha(1);
             firstFloatingTaskView.addStagingAnimation(anim, startingTaskRect, mTempRect,
@@ -4357,6 +4365,11 @@ public abstract class RecentsView<
 
     protected void resetShareUIState() {
         mUtils.resetShareUIState();
+    }
+
+    /** The next split select animation starts the staged app at {@code rect}. */
+    public void setSplitStartRect(@Nullable RectF rect) {
+        mSplitStartRect = rect;
     }
 
     /**

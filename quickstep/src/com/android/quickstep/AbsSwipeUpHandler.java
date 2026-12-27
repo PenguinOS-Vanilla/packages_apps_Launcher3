@@ -300,6 +300,7 @@ public abstract class AbsSwipeUpHandler<
             STATE_LAUNCHER_PRESENT | STATE_LAUNCHER_DRAWN | STATE_LAUNCHER_STARTED;
 
     public static final long MAX_SWIPE_DURATION = 350;
+    private static final long FLOAT_SPLIT_SETTLE_MS = 150;
 
     public static final float MIN_PROGRESS_FOR_OVERVIEW = 0.7f;
     private static final float SWIPE_DURATION_MULTIPLIER =
@@ -387,6 +388,9 @@ public abstract class AbsSwipeUpHandler<
     private float mFloatFollowBase;
     private ValueAnimator mFloatFollowReturn;
     private Rect mFloatRect;
+    private RectF mFloatSplitStart;
+    private View mFloatSplitStandIn;
+    private boolean mFloatSplitHideWindow;
     private boolean mLogDirectionUpOrLeft = true;
     private boolean mIsLikelyToStartNewTask;
 
@@ -1482,6 +1486,9 @@ public abstract class AbsSwipeUpHandler<
             if (mFloatDrop != PenguinFloatTargets.FLOAT) {
                 returnFloatFollow();
             }
+            if (mFloatDrop == PenguinFloatTargets.SPLIT) {
+                prepareFloatSplit();
+            }
             if (mFloatDrop == PenguinFloatTargets.FLOAT && mContainer != null) {
                 final View dragLayer = mContainer.getDragLayer();
                 final WindowInsets insets = dragLayer.getRootWindowInsets();
@@ -1793,10 +1800,6 @@ public abstract class AbsSwipeUpHandler<
             case RECENTS:
                 mStateCallback.setState(STATE_SCALED_CONTROLLER_RECENTS | STATE_CAPTURE_SCREENSHOT
                         | STATE_SCREENSHOT_VIEW_SHOWN);
-                if (mFloatDrop == PenguinFloatTargets.SPLIT && mRecentsView != null) {
-                    mGestureState.runOnceAtState(STATE_END_TARGET_ANIMATION_FINISHED,
-                            this::startFloatSplit);
-                }
                 break;
             case NEW_TASK:
                 mStateCallback.setState(STATE_START_NEW_TASK | STATE_CAPTURE_SCREENSHOT);
@@ -2047,6 +2050,9 @@ public abstract class AbsSwipeUpHandler<
                 : mFloatDrop == PenguinFloatTargets.SPLIT ? RECENTS
                 : calculateEndTarget(velocityPxPerMs, endVelocityPxPerMs, isFling, isCancel,
                         horizontalTouchSlopPassed);
+        if (endTarget != RECENTS && mFloatSplitStandIn != null) {
+            removeFloatSplitStandIn();
+        }
         // Set the state, but don't notify until the animation completes
         mGestureState.setEndTarget(endTarget, false /* isAtomic */);
         mAnimationFactory.setEndTarget(endTarget);
@@ -2138,6 +2144,9 @@ public abstract class AbsSwipeUpHandler<
                     && !state.displayOverviewTasksAsGrid(mDp)) {
                 interpolator = QuickstepTransitionManager.cosRecentsInterpolator();
                 duration = Math.max(duration, QuickstepTransitionManager.COS_RECENTS_DURATION);
+            }
+            if (mFloatDrop == PenguinFloatTargets.SPLIT && mFloatSplitStandIn != null) {
+                duration = Math.min(duration, FLOAT_SPLIT_SETTLE_MS);
             }
             SystemUiProxy.INSTANCE.get(mContext).updateContextualEduStats(
                     mGestureState.isTrackpadGesture(), GestureType.OVERVIEW);
@@ -2889,17 +2898,71 @@ public abstract class AbsSwipeUpHandler<
 
     private void startFloatSplit() {
         if (mRecentsView == null) {
+            removeFloatSplitStandIn();
             return;
         }
         final TaskView splitTaskView = mRecentsView.getRunningTaskView() != null
                 ? mRecentsView.getRunningTaskView() : mRecentsView.getCurrentPageTaskView();
         if (splitTaskView != null && splitTaskView.getFirstTaskContainer() != null) {
-            mRecentsView.postDelayed(() -> mRecentsView.initiateSplitSelect(
+            mRecentsView.setSplitStartRect(mFloatSplitStart);
+            mRecentsView.initiateSplitSelect(
                     splitTaskView.getFirstTaskContainer(),
                     com.android.wm.shell.shared.split.SplitScreenConstants
                             .SPLIT_POSITION_TOP_OR_LEFT,
                     com.android.launcher3.logging.StatsLogManager.LauncherEvent
-                            .LAUNCHER_OVERVIEW_ACTIONS_SPLIT), 250);
+                            .LAUNCHER_OVERVIEW_ACTIONS_SPLIT);
+            mRecentsView.setSplitStartRect(null);
+            // The swipe's icon fade-in would bring the staged app's card chip back.
+            splitTaskView.setIconVisibleForGesture(false);
+        }
+        final View standIn = mFloatSplitStandIn;
+        mFloatSplitStandIn = null;
+        if (standIn != null) {
+            standIn.post(() -> removeView(standIn));
+        }
+    }
+
+    private void prepareFloatSplit() {
+        if (mContainer == null || mRecentsAnimationController == null
+                || mRemoteTargetHandles == null || mRemoteTargetHandles.length == 0) {
+            return;
+        }
+        final ThumbnailData shot = mRecentsAnimationController.screenshotTask(
+                mGestureState.getTopRunningTaskId());
+        if (shot == null || shot.getThumbnail() == null) {
+            return;
+        }
+        final RectF start = new RectF(
+                mRemoteTargetHandles[0].getTaskViewSimulator().getCurrentRect());
+        if (start.isEmpty()) {
+            return;
+        }
+        final Rect bounds = new Rect();
+        start.round(bounds);
+        mFloatSplitStart = new RectF(bounds);
+        final ViewGroup dragLayer = mContainer.getDragLayer();
+        mFloatSplitStandIn = PenguinFloatTargets.showStandIn(dragLayer, shot.getThumbnail(),
+                bounds, 18 * mContext.getResources().getDisplayMetrics().density);
+        mFloatSplitHideWindow = true;
+        // Never leave the picture behind if split select doesn't start.
+        final View standIn = mFloatSplitStandIn;
+        dragLayer.postDelayed(() -> {
+            if (mFloatSplitStandIn == standIn) {
+                removeFloatSplitStandIn();
+            }
+        }, 2000);
+    }
+
+    private void removeFloatSplitStandIn() {
+        final View standIn = mFloatSplitStandIn;
+        mFloatSplitStandIn = null;
+        mFloatSplitHideWindow = false;
+        removeView(standIn);
+    }
+
+    private static void removeView(@Nullable View view) {
+        if (view != null && view.getParent() instanceof ViewGroup parent) {
+            parent.removeView(view);
         }
     }
 
@@ -3221,6 +3284,10 @@ public abstract class AbsSwipeUpHandler<
             SystemUiProxy.INSTANCE.get(mContext).onOverviewShown(false, TAG);
         }
         doLogGesture(RECENTS, mRecentsView.getCurrentPageTaskView());
+        if (mFloatDrop == PenguinFloatTargets.SPLIT) {
+            // Only now: ending the Overview transition above would cancel split select.
+            startFloatSplit();
+        }
         reset();
     }
 
@@ -3690,7 +3757,7 @@ public abstract class AbsSwipeUpHandler<
                 boolean taskChanger = mRecentsView != null && mRecentsView.isContentForcedHidden();
                 transformParams.setTargetAlpha(taskChanger
                         ? 1f - Utilities.boundToRange(progress / TASK_CHANGER_WINDOW_FADE, 0f, 1f)
-                        : 1f);
+                        : mFloatSplitHideWindow ? 0f : 1f);
                 taskViewSimulator.apply(transformParams);
             }
         }

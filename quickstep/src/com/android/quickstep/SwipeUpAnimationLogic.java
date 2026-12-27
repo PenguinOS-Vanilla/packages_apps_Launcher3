@@ -444,6 +444,9 @@ public abstract class SwipeUpAnimationLogic implements
         final RectF mRunningTaskViewStartRectF;
         @Nullable
         final TaskView mTargetTaskView;
+        // Kept from the start: the task view can leave recents before the animation ends.
+        @Nullable
+        private RecentsView mTargetRecentsView;
         final float mRunningTaskViewScrollOffset;
         final float mTaskViewWidth;
         final float mTaskViewHeight;
@@ -627,6 +630,7 @@ public abstract class SwipeUpAnimationLogic implements
                 return;
             }
             RecentsView recentsView = mTargetTaskView.getRecentsView();
+            mTargetRecentsView = recentsView;
             if (recentsView != null) {
                 recentsView.setOffsetMidpointIndexOverride(
                         recentsView.indexOfChild(mTargetTaskView));
@@ -645,9 +649,9 @@ public abstract class SwipeUpAnimationLogic implements
             if (mTargetTaskView == null) {
                 return;
             }
-            RecentsView recentsView = mTargetTaskView.getRecentsView();
-            if (recentsView != null) {
-                recentsView.setOffsetMidpointIndexOverride(INVALID_PAGE);
+            if (mTargetRecentsView != null) {
+                mTargetRecentsView.setOffsetMidpointIndexOverride(INVALID_PAGE);
+                mTargetRecentsView = null;
             }
             mTargetTaskView.setAnimateToIconAlpha(1f);
             mTargetTaskView.setAnimateToIconScale(1f);

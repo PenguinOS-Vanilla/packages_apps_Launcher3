@@ -40,6 +40,7 @@ import com.android.launcher3.LauncherState.HINT_STATE_TWO_BUTTON
 import com.android.launcher3.LauncherState.NORMAL
 import com.android.launcher3.LauncherState.OVERVIEW
 import com.android.launcher3.LauncherState.OVERVIEW_SPLIT_SELECT
+import com.android.launcher3.PagedView
 import com.android.launcher3.QuickstepTransitionManager
 import com.android.launcher3.anim.SpringAnimationBuilder
 import com.android.launcher3.display.DisplayController
@@ -208,6 +209,12 @@ open class RecentsAtomicAnimationFactory<CONTAINER, STATE_TYPE : BaseState<STATE
                 fromState == HINT_STATE_TWO_BUTTON) && toState == OVERVIEW
         ) {
             if (DisplayController.getNavigationMode(container).hasGestures) {
+                // A gesture that skipped the overview can leave these at their overview values.
+                if (overview.visibility != View.VISIBLE || overview.contentAlpha == 0f) {
+                    overview.setOffsetMidpointIndexOverride(PagedView.INVALID_PAGE)
+                    RecentsView.ADJACENT_PAGE_HORIZONTAL_OFFSET[overview] = 1f
+                    container.actionsView?.visibilityAlpha?.updateValue(0f)
+                }
                 config.setInterpolator(
                     ANIM_WORKSPACE_SCALE,
                     if (fromState == NORMAL) ACCELERATE else OVERSHOOT_1_2,

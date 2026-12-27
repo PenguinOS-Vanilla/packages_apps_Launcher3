@@ -203,6 +203,16 @@ public class FloatingTaskView extends FrameLayout {
         setLayoutParams(lp);
     }
 
+    /** Starts the view at {@code bounds} in the drag layer instead of over its original view. */
+    public void overrideStartingPosition(RectF bounds) {
+        mStartingPosition.set(bounds);
+        final BaseDragLayer.LayoutParams lp = new BaseDragLayer.LayoutParams(
+                Math.round(bounds.width()), Math.round(bounds.height()));
+        initPosition(mStartingPosition, lp);
+        setLayoutParams(lp);
+        mSplitPlaceholderView.setLayoutParams(new FrameLayout.LayoutParams(lp.width, lp.height));
+    }
+
     public void update(RectF bounds, float progress) {
         MarginLayoutParams lp = (MarginLayoutParams) getLayoutParams();
 

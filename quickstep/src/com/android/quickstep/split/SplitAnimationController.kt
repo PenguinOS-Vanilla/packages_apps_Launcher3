@@ -87,6 +87,7 @@ import java.util.function.Supplier
 class SplitAnimationController(val splitSelectStateController: SplitSelectStateController) {
     companion object {
         private const val TAG = "SplitAnimationController"
+        private const val SPLIT_FADE_IN_DURATION = 200L
 
         // Break this out into maybe enums? Abstractions into its own classes? Tbd.
         data class SplitAnimInitProps(
@@ -1216,15 +1217,11 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
 
         val animTransaction = Transaction()
         val animator = ValueAnimator.ofFloat(0f, 1f)
-        animator.setDuration(QuickstepTransitionManager.SPLIT_LAUNCH_DURATION.toLong())
+        // Fade in right away instead of holding the apps invisible for most of the launch.
+        animator.setDuration(SPLIT_FADE_IN_DURATION)
         animator.addUpdateListener { valueAnimator: ValueAnimator ->
-            val progress =
-                Interpolators.clampToProgress(
-                    Interpolators.LINEAR,
-                    valueAnimator.animatedFraction,
-                    0.8f,
-                    1f,
-                )
+            val progress = Interpolators.DECELERATE_QUINT.getInterpolation(
+                valueAnimator.animatedFraction)
             for (leash in openingTargets) {
                 animTransaction.setAlpha(leash, progress)
             }
