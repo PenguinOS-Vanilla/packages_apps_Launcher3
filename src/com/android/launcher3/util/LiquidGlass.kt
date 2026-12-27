@@ -373,7 +373,8 @@ object LiquidGlass {
     fun isFolderGlass(context: Context): Boolean =
         isEnabled(context) && setting(context, FOLDER_GLASS, 1) != 0
 
-    @JvmStatic fun isFolderLens(context: Context): Boolean = isEnabled(context) && isLens(context)
+    @JvmStatic
+    fun isFolderLens(context: Context): Boolean = isFolderGlass(context) && isLens(context)
 
     /** Runs [listener] when a glass setting changes, so views drawn from them redraw. */
     @JvmStatic fun addChangeListener(listener: Runnable) = listeners.add(listener)
