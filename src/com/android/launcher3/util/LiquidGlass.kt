@@ -208,11 +208,13 @@ object LiquidGlass {
         val right: Float,
         val bottom: Float,
         val alpha: Float,
+        val radius: Float = 0f,
     )
 
     private class RimShaders(val rim: Shader, val sheen: Shader)
 
     private val rimShaders = LruCache<RimKey, RimShaders>(16)
+    private val iosRimShaders = LruCache<RimKey, Shader>(16)
 
     private fun newRimShaders(bounds: RectF, a: Float) =
         RimShaders(
@@ -273,16 +275,19 @@ object LiquidGlass {
         val corner = (radius / bounds.height()).coerceIn(0.15f, 0.4f)
         // Twice the visible width, as the outer half is clipped away.
         rimPaint.strokeWidth = 1.4f * context.resources.displayMetrics.density
+        val key = RimKey(bounds.left, bounds.top, bounds.right, bounds.bottom, a, radius)
         rimPaint.shader =
-            LinearGradient(
-                0f,
-                bounds.top,
-                0f,
-                bounds.bottom,
-                intArrayOf(white(0.55f * a), 0, black(0.18f * a), 0, white(0.45f * a)),
-                floatArrayOf(0f, corner, 0.5f, 1f - corner, 1f),
-                Shader.TileMode.CLAMP,
-            )
+            iosRimShaders.get(key)
+                ?: LinearGradient(
+                        0f,
+                        bounds.top,
+                        0f,
+                        bounds.bottom,
+                        intArrayOf(white(0.55f * a), 0, black(0.18f * a), 0, white(0.45f * a)),
+                        floatArrayOf(0f, corner, 0.5f, 1f - corner, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                    .also { iosRimShaders.put(key, it) }
         val count = canvas.save()
         canvas.clipPath(path)
         canvas.drawPath(path, rimPaint)
