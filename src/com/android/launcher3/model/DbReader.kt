@@ -35,6 +35,7 @@ import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE
 import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
 import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPWIDGET
 import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APP_GROUP
+import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_CUSTOM_APPWIDGET
 import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT
 import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_FOLDER
 import com.android.launcher3.LauncherSettings.Favorites.SCREEN
@@ -175,6 +176,13 @@ class DbReader(val mDb: SQLiteDatabase, val mTableName: String, val mContext: Co
                             entry.minSpanY = 2
                             entry.minSpanX = entry.minSpanY
                         }
+                    }
+
+                    ITEM_TYPE_CUSTOM_APPWIDGET -> {
+                        entry.mProvider = c.appWidgetProvider!!
+                        entry.appWidgetId = c.appWidgetId
+                        entry.minSpanX = entry.spanX
+                        entry.minSpanY = entry.spanY
                     }
 
                     ITEM_TYPE_FOLDER -> {

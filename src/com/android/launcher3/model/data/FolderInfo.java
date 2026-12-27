@@ -67,8 +67,11 @@ public class FolderInfo extends CollectionInfo {
      */
     public static final int BIG_FOLDER_LARGE_ICON_COUNT = 3;
 
-    /** 0x10 stays unused: older Penguin builds stored a folder size choice there. */
-    public static final int FLAG_CUSTOM_THUMBNAIL = 0x00000020;
+    /**
+     * Older builds stored folder sizes in 0x10 and 0x20, see {@link
+     * com.android.launcher3.folder.FolderThumbnailManager#migrateOptions}.
+     */
+    public static final int FLAG_CUSTOM_THUMBNAIL = 0x00000080;
 
     /** Bits in {@link #options} used for the preview style of a multi-span folder. */
     public static final int FLAG_FOLDER_STYLE_SHIFT = 5;

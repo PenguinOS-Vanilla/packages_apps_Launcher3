@@ -56,6 +56,21 @@ object FolderThumbnailManager {
         )
     }
 
+    /** Moves the thumbnail flag of older builds off the bit it shared with the 3x3 style. */
+    @JvmStatic
+    fun migrateOptions(context: Context, folderId: Int, options: Int): Int {
+        val style3x3 = FolderInfo.FOLDER_STYLE_3X3 shl FolderInfo.FLAG_FOLDER_STYLE_SHIFT
+        val isOldFlag =
+            options and FolderInfo.FLAG_CUSTOM_THUMBNAIL == 0 &&
+                options and FolderInfo.FLAG_FOLDER_STYLE_MASK == style3x3 &&
+                fileFor(context, folderId).exists()
+        return if (isOldFlag) {
+            (options and style3x3.inv()) or FolderInfo.FLAG_CUSTOM_THUMBNAIL
+        } else {
+            options
+        }
+    }
+
     @JvmStatic
     fun loadAsync(context: Context, folderId: Int, callback: Consumer<Bitmap?>) {
         cache.get(folderId)?.let {

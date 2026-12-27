@@ -41,6 +41,7 @@ import com.android.launcher3.automation.AutomationRepository
 import com.android.launcher3.backuprestore.LauncherRestoreEventLogger.RestoreError
 import com.android.launcher3.folder.Folder
 import com.android.launcher3.folder.FolderGridOrganizer.createFolderGridOrganizer
+import com.android.launcher3.folder.FolderThumbnailManager
 import com.android.launcher3.homescreenfiles.HomeScreenFile
 import com.android.launcher3.homescreenfiles.HomeScreenFilesUtils
 import com.android.launcher3.icons.CacheableShortcutInfo
@@ -507,7 +508,8 @@ class WorkspaceItemProcessor(
         }
 
         if (collection is FolderInfo) {
-            collection.options = c.options
+            collection.options =
+                FolderThumbnailManager.migrateOptions(context, c.id, c.options)
         } else {
             // An app pair may be inside another folder, so it needs to preserve rank information.
             collection.rank = c.rank
