@@ -120,8 +120,13 @@ class SingleTask(task: Task) :
  * A [Task] container that must contain exactly two tasks and split bounds to represent an app-pair
  * in the recent tasks list.
  */
-class SplitTask(task1: Task, task2: Task, val splitBounds: SplitBounds?) :
-    GroupTask(listOf(task1, task2), task1.key.displayId, TaskViewType.GROUPED) {
+class SplitTask
+@JvmOverloads
+constructor(task1: Task, task2: Task, val splitBounds: SplitBounds?, task3: Task? = null) :
+    GroupTask(listOfNotNull(task1, task2, task3), task1.key.displayId, TaskViewType.GROUPED) {
+
+    val thirdTask: Task?
+        get() = tasks.getOrNull(2)
 
     val topLeftTask: Task
         get() =
@@ -134,7 +139,7 @@ class SplitTask(task1: Task, task2: Task, val splitBounds: SplitBounds?) :
     val bottomRightTask: Task
         get() = if (topLeftTask == tasks[0]) tasks[1] else tasks[0]
 
-    override fun copy() = SplitTask(tasks[0], tasks[1], splitBounds)
+    override fun copy() = SplitTask(tasks[0], tasks[1], splitBounds, tasks.getOrNull(2))
 
     override fun toString() =
         "type=$taskViewType topLeftTask=$topLeftTask bottomRightTask=$bottomRightTask"

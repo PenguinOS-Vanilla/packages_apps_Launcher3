@@ -37,6 +37,7 @@ public class PenguinAppPairReceiver extends BroadcastReceiver {
     private static final String EXTRA_COMPONENTS = "components";
     private static final String EXTRA_USERS = "users";
     private static final String EXTRA_SNAP_POSITION = "snap_position";
+    private static final String EXTRA_THIRD_LAYOUT = "third_layout";
     // Only the system UI's window manager may ask.
     private static final String SENDER_PERMISSION = "android.permission.MANAGE_ACTIVITY_TASKS";
 
@@ -61,17 +62,18 @@ public class PenguinAppPairReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         final String[] components = intent.getStringArrayExtra(EXTRA_COMPONENTS);
         final int[] users = intent.getIntArrayExtra(EXTRA_USERS);
-        if (components == null || users == null || components.length != 2
-                || users.length != 2) {
+        if (components == null || users == null || components.length < 2
+                || components.length > 3 || users.length != components.length) {
             return;
         }
         final List<ComponentKey> keys = new ArrayList<>();
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < components.length; i++) {
             final ComponentName cn = ComponentName.unflattenFromString(components[i]);
             if (cn == null) return;
             keys.add(new ComponentKey(cn, UserHandle.of(users[i])));
         }
         mController.saveAppPair(keys, intent.getIntExtra(EXTRA_SNAP_POSITION, -1),
+                intent.getIntExtra(EXTRA_THIRD_LAYOUT, 0),
                 success -> Toast.makeText(mContext, success ? R.string.penguin_app_group_saved
                         : R.string.penguin_app_group_not_saved, Toast.LENGTH_SHORT).show());
     }

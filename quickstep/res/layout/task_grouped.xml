@@ -44,12 +44,23 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- A third split app, shown only when one shares the split. -->
+    <ViewStub
+        android:id="@+id/third_task_content_view"
+        android:inflatedId="@+id/third_task_content_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <include
         android:id="@+id/icon"
         layout="@layout/icon_app_chip_view" />
 
     <include
         android:id="@+id/bottomRight_icon"
+        layout="@layout/icon_app_chip_view" />
+
+    <include
+        android:id="@+id/third_icon"
         layout="@layout/icon_app_chip_view" />
 
     <include layout="@layout/task_dismiss_button" />
@@ -63,6 +74,12 @@
     <ViewStub
         android:id="@+id/bottomRight_digital_wellbeing_toast"
         android:inflatedId="@id/bottomRight_digital_wellbeing_toast"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/digital_wellbeing_toast_height" />
+
+    <ViewStub
+        android:id="@+id/third_digital_wellbeing_toast"
+        android:inflatedId="@+id/third_digital_wellbeing_toast"
         android:layout_width="match_parent"
         android:layout_height="@dimen/digital_wellbeing_toast_height" />
 </com.android.quickstep.views.GroupedTaskView>

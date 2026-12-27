@@ -327,6 +327,14 @@ constructor(
                 task2 = null
                 splitBounds = null
             }
+            val task3: Task? =
+                if (rawTask.isBaseType(TYPE_SPLIT) && splitBounds?.hasThird() == true) {
+                    val group =
+                        if (enableShellTopTaskTracking()) rawTask.baseGroupedTask else rawTask
+                    group.taskInfoList.getOrNull(2)?.let {
+                        createTask(it, loadKeysOnly, tmpLockedUsers)
+                    }
+                } else null
 
             if (!enableShellTopTaskTracking()) {
                 if (isFirstVisibleTaskFound) {
@@ -345,7 +353,8 @@ constructor(
             }
 
             when {
-                task1 != null && task2 != null -> allTasks.add(SplitTask(task1, task2, splitBounds))
+                task1 != null && task2 != null ->
+                    allTasks.add(SplitTask(task1, task2, splitBounds, task3))
                 task1 != null -> allTasks.add(SingleTask(task1))
                 task2 != null -> allTasks.add(SingleTask(task2))
             }

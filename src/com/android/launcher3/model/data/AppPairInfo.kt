@@ -23,7 +23,6 @@ import com.android.launcher3.R
 import com.android.launcher3.icons.IconCache
 import com.android.launcher3.logger.LauncherAtom
 import com.android.launcher3.views.ActivityContext
-import com.android.wm.shell.Flags
 
 /** A type of app collection that launches multiple apps into split screen. */
 class AppPairInfo() : CollectionInfo() {
@@ -32,13 +31,8 @@ class AppPairInfo() : CollectionInfo() {
         const val MAX_ITEMS = 3
 
         @JvmStatic
-        fun hasValidItemCount(count: Int): Boolean {
-            if (Flags.enable2x1Split()) {
-                return count in MIN_ITEMS..MAX_ITEMS
-            }
-
-            return count == 2
-        }
+        // Penguin's split screen takes a third app, so groups of three are kept.
+        fun hasValidItemCount(count: Int): Boolean = count in MIN_ITEMS..MAX_ITEMS
     }
 
     private var contents = mutableListOf<WorkspaceItemInfo>()

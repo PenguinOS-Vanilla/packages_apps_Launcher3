@@ -17,7 +17,9 @@ package com.android.quickstep.views
 
 import android.app.ActivityTaskManager.INVALID_TASK_ID
 import android.content.Context
+import android.content.Intent
 import android.graphics.PointF
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View
@@ -63,6 +65,13 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
     val rightBottomTaskContainer: TaskContainer
         get() = taskContainers[1]
 
+    val thirdTaskContainer: TaskContainer?
+        get() = taskContainers.getOrNull(2)
+
+    /** Null unless this view shows a third app. */
+    private val threeBounds: SplitBounds?
+        get() = splitBoundsConfig?.takeIf { it.hasThird() && taskContainers.size > 2 }
+
     var splitBoundsConfig: SplitBounds? = null
         private set
 
@@ -84,6 +93,10 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
         setMeasuredDimension(widthSize, heightSize)
         val splitBoundsConfig = splitBoundsConfig ?: return
         val inSplitSelection = getThisTaskCurrentlyInSplitSelection() != INVALID_TASK_ID
+        threeBounds?.let {
+            measureThree(it, widthSize, heightSize)
+            return
+        }
         pagedOrientationHandler.measureGroupedTaskViewThumbnailBounds(
             leftTopTaskContainer.taskContentView,
             rightBottomTaskContainer.taskContentView,
@@ -101,10 +114,77 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
         findViewById<ViewStub>(R.id.bottomright_task_content_view)
             ?.apply { layoutResource = R.layout.task_content_view }
             ?.inflate()
+        findViewById<ViewStub>(R.id.third_task_content_view)
+            ?.apply { layoutResource = R.layout.task_content_view }
+            ?.inflate()
         if (!enableRefactorDigitalWellbeingToast()) {
             findViewById<ViewStub>(R.id.bottomRight_digital_wellbeing_toast)
                 ?.apply { layoutResource = R.layout.digital_wellbeing_toast }
                 ?.inflate()
+            findViewById<ViewStub>(R.id.third_digital_wellbeing_toast)
+                ?.apply { layoutResource = R.layout.digital_wellbeing_toast }
+                ?.inflate()
+        }
+    }
+
+    private fun threePanes(bounds: SplitBounds, width: Int, height: Int): List<Rect> {
+        val panes =
+            listOf(bounds.leftTopPaneBounds!!, bounds.rightBottomPaneBounds!!, bounds.thirdPaneBounds!!)
+        var right = panes.maxOf { it.right }.coerceAtLeast(1)
+        var bottom = panes.maxOf { it.bottom }.coerceAtLeast(1)
+        // Saved in the other orientation.
+        val turned = (right > bottom) != (width > height)
+        val placed =
+            if (!turned) panes
+            else {
+                right = bottom.also { bottom = right }
+                panes.map { Rect(it.top, it.left, it.bottom, it.right) }
+            }
+        val sx = width / right.toFloat()
+        val sy = height / bottom.toFloat()
+        return placed.map {
+            Rect(
+                Math.round(it.left * sx),
+                Math.round(it.top * sy),
+                Math.round(it.right * sx),
+                Math.round(it.bottom * sy),
+            )
+        }
+    }
+
+    private fun startOffset(pane: Rect, width: Int): Float =
+        if (layoutDirection == LAYOUT_DIRECTION_RTL) (pane.right - width).toFloat()
+        else pane.left.toFloat()
+
+    private fun measureThree(bounds: SplitBounds, width: Int, height: Int) {
+        val panes = threePanes(bounds, width, height)
+        taskContainers.take(3).forEachIndexed { i, container ->
+            val pane = panes[i]
+            val view = container.taskContentView
+            view.translationX = startOffset(pane, width)
+            view.translationY = pane.top.toFloat()
+            view.measure(
+                MeasureSpec.makeMeasureSpec(pane.width(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(pane.height(), MeasureSpec.EXACTLY),
+            )
+        }
+    }
+
+    private fun placeThreeIcons(bounds: SplitBounds) {
+        val width = layoutParams.width
+        val panes = threePanes(bounds, width, layoutParams.height)
+        val first = leftTopTaskContainer.iconView.layoutParams as android.widget.FrameLayout.LayoutParams
+        taskContainers.take(3).forEachIndexed { i, container ->
+            val icon = container.iconView
+            val params = icon.layoutParams as android.widget.FrameLayout.LayoutParams
+            if (i > 0) {
+                params.gravity = first.gravity
+                params.topMargin = first.topMargin
+                params.marginStart = first.marginStart
+                icon.layoutParams = params
+            }
+            icon.setSplitTranslationX(startOffset(panes[i], width))
+            icon.setSplitTranslationY(panes[i].top.toFloat())
         }
     }
 
@@ -139,7 +219,28 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
                     STAGE_POSITION_BOTTOM_OR_RIGHT,
                     taskOverlayFactory,
                 ),
-            )
+            ) +
+                listOfNotNull(
+                    splitTask.thirdTask
+                        ?.takeIf { splitTask.splitBounds?.hasThird() == true }
+                        ?.let {
+                            createTaskContainer(
+                                it,
+                                R.id.third_task_content_view,
+                                R.id.snapshot,
+                                R.id.third_icon,
+                                R.id.third_digital_wellbeing_toast,
+                                STAGE_POSITION_BOTTOM_OR_RIGHT,
+                                taskOverlayFactory,
+                            )
+                        }
+                )
+        val third = if (taskContainers.size > 2) VISIBLE else GONE
+        findViewById<View>(R.id.third_task_content_view)?.visibility = third
+        findViewById<View>(R.id.third_icon)?.visibility = third
+        if (!enableRefactorDigitalWellbeingToast()) {
+            findViewById<View>(R.id.third_digital_wellbeing_toast)?.visibility = third
+        }
         this.splitBoundsConfig = splitTask.splitBounds
         taskContainers.forEach { it.digitalWellBeingToast?.splitBounds = splitBoundsConfig }
         onBind(orientedState, taskOverlayFactory)
@@ -170,6 +271,14 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
                 groupedTaskViewSizes.first.x - iconMargins - spaceForTaskDismissButton
             rightBottomTaskContainer.iconView.maxWidth =
                 groupedTaskViewSizes.second.x - iconMargins - spaceForTaskDismissButton
+            threeBounds?.let { bounds ->
+                val panes = threePanes(bounds, layoutParams.width, layoutParams.height)
+                taskContainers.take(3).forEachIndexed { i, container ->
+                    container.iconView.maxWidth =
+                        (panes[i].width() - iconMargins - spaceForTaskDismissButton)
+                            .coerceAtLeast(0)
+                }
+            }
         }
         super.setOrientationState(orientationState)
         updateIconPlacement()
@@ -235,6 +344,7 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
             splitBoundsConfig,
             inSplitSelection,
         )
+        threeBounds?.let { placeThreeIcons(it) }
     }
 
     fun updateSplitBoundsConfig(splitBounds: SplitBounds?) {
@@ -285,12 +395,20 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
         callback: (launched: Boolean) -> Unit,
     ) {
         recentsView?.let {
+            val third = thirdTaskContainer?.task
+            val bounds = splitBoundsConfig
+            val done: (Boolean) -> Unit =
+                if (third == null || bounds == null) callback
+                else { launched ->
+                    if (launched) addThirdApp(third.key.id, third.key.userId, bounds.thirdLayout)
+                    callback(launched)
+                }
             it.splitSelectController.launchExistingSplitPair(
                 if (launchingExistingTaskView) this else null,
                 leftTopTaskContainer.task.key.id,
                 rightBottomTaskContainer.task.key.id,
                 STAGE_POSITION_TOP_OR_LEFT,
-                callback,
+                done,
                 isQuickSwitch,
                 snapPosition,
             )
@@ -299,6 +417,17 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
                 "launchTaskInternal - launchExistingSplitPair: ${taskIds.contentToString()}, launchingExistingTaskView: $launchingExistingTaskView",
             )
         }
+    }
+
+    private fun addThirdApp(taskId: Int, userId: Int, layout: Int) {
+        context.sendBroadcast(
+            Intent(ACTION_ADD_THIRD_APP)
+                .setPackage(SYSTEMUI_PACKAGE)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("task_id", taskId)
+                .putExtra("user", userId)
+                .putExtra("third_layout", layout)
+        )
     }
 
     /**
@@ -312,6 +441,14 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
     }
 
     override fun getLastSelectedChildTaskIndex(): Int {
+        thirdTaskContainer?.let {
+            if (
+                it.iconView.containsPoint(lastTouchDownPosition) ||
+                    it.snapshotView.containsPoint(lastTouchDownPosition)
+            ) {
+                return 2
+            }
+        }
         if (recentsView?.splitSelectController?.isDismissingFromSplitPair == true) {
             // return the container index of the task that wasn't initially selected to split
             // with because that is the only remaining app that can be selected. The coordinate
@@ -340,5 +477,7 @@ class GroupedTaskView @JvmOverloads constructor(context: Context, attrs: Attribu
 
     companion object {
         private const val TAG = "GroupedTaskView"
+        private const val ACTION_ADD_THIRD_APP = "com.android.wm.shell.action.ADD_THIRD_APP"
+        private const val SYSTEMUI_PACKAGE = "com.android.systemui"
     }
 }

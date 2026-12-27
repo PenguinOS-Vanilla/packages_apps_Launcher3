@@ -259,6 +259,12 @@ public class AppPairsController {
      * entry.
      */
     public void saveAppPair(List<ComponentKey> keys, int snapPosition, Consumer<Boolean> done) {
+        saveAppPair(keys, snapPosition, 0 /* thirdLayout */, done);
+    }
+
+    /** A third app keeps the shell's {@code thirdLayout} in its rank instead of a snap position. */
+    public void saveAppPair(List<ComponentKey> keys, int snapPosition, int thirdLayout,
+            Consumer<Boolean> done) {
         if (!isPersistentSnapPosition(snapPosition)) {
             snapPosition = SNAP_TO_2_50_50;
         }
@@ -273,7 +279,7 @@ public class AppPairsController {
             apps.add(appInfo.makeWorkspaceItem(mContext.asContext()));
         }
         for (int i = 0; i < apps.size(); i++) {
-            apps.get(i).rank = encodeRank(getIndex(i), snapPosition);
+            apps.get(i).rank = encodeRank(getIndex(i), i < 2 ? snapPosition : thirdLayout);
         }
         AppPairInfo newAppPair = new AppPairInfo(apps);
         IconCache iconCache = LauncherAppState.getInstance(mContext.asContext()).getIconCache();
@@ -311,6 +317,17 @@ public class AppPairsController {
             @Nullable Consumer<Boolean> callback) {
         final WorkspaceItemInfo app1 = appPairIcon.getInfo().getFirstApp();
         final WorkspaceItemInfo app2 = appPairIcon.getInfo().getSecondApp();
+        WorkspaceItemInfo third = null;
+        for (WorkspaceItemInfo member : appPairIcon.getInfo().getAppContents()) {
+            if (member != app1 && member != app2 && (third == null || member.rank > third.rank)) {
+                third = member;
+            }
+        }
+        final WorkspaceItemInfo app3 = third;
+        final Consumer<Boolean> done = app3 == null ? callback : success -> {
+            if (success) addThirdApp(app3);
+            if (callback != null) callback.accept(success);
+        };
         final ResolvedTargetInfo resolvedTargetInfo1 = app1.getResolvedTargetInfo();
         final ResolvedTargetInfo resolvedTargetInfo2 = app2.getResolvedTargetInfo();
         mSplitSelectStateController.setLaunchingCuj(appPairIcon, cuj);
@@ -347,9 +364,24 @@ public class AppPairsController {
                     mSplitSelectStateController.setLaunchingIconView(appPairIcon);
 
                     mSplitSelectStateController.launchSplitTasks(
-                            AppPairsController.convertRankToSnapPosition(app1.rank), callback);
+                            AppPairsController.convertRankToSnapPosition(app1.rank), done);
                 }
         );
+    }
+
+    private static final String ACTION_ADD_THIRD_APP =
+            "com.android.wm.shell.action.ADD_THIRD_APP";
+
+    private void addThirdApp(WorkspaceItemInfo app) {
+        final android.content.ComponentName cn = app.getTargetComponent();
+        if (cn == null) return;
+        final Intent intent = new Intent(ACTION_ADD_THIRD_APP)
+                .setPackage("com.android.systemui")
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("component", cn.flattenToString())
+                .putExtra("user", app.user.getIdentifier())
+                .putExtra("third_layout", convertRankToSnapPosition(app.rank));
+        mContext.asContext().sendBroadcast(intent);
     }
 
     /**
