@@ -263,6 +263,7 @@ constructor(
             solveHotseatPlacement(destHotseatSize, dstHotseatItems, hotseatToBeAdded)
         for (entryToPlace in placementSolutionHotseat) {
             GridSizeMigrationDBController.insertEntryInDb(
+                context,
                 helper,
                 entryToPlace,
                 srcReader.mTableName,
@@ -372,6 +373,7 @@ constructor(
             placeItems(itemsToPlace, helper, srcReader, destReader, idsInUse)
             while (itemsToPlace.mPlacementSolution.isNotEmpty()) {
                 GridSizeMigrationDBController.insertEntryInDb(
+                    context,
                     helper,
                     itemsToPlace.mPlacementSolution.removeAt(0),
                     srcReader.mTableName,
@@ -410,6 +412,7 @@ constructor(
     ) {
         while (itemsToPlace.mPlacementSolution.isNotEmpty()) {
             GridSizeMigrationDBController.insertEntryInDb(
+                context,
                 helper,
                 itemsToPlace.mPlacementSolution.removeAt(0),
                 srcReader.mTableName,

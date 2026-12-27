@@ -71,6 +71,14 @@ object FolderThumbnailManager {
         }
     }
 
+    fun exists(context: Context, folderId: Int) = fileFor(context, folderId).exists()
+
+    /** Gives a folder its thumbnail under the id it got in another grid's database. */
+    fun copy(context: Context, fromId: Int, toId: Int) {
+        runCatching { fileFor(context, fromId).copyTo(fileFor(context, toId)) }
+            .onFailure { Log.e(TAG, "Failed to copy thumbnail", it) }
+    }
+
     @JvmStatic
     fun loadAsync(context: Context, folderId: Int, callback: Consumer<Bitmap?>) {
         cache.get(folderId)?.let {

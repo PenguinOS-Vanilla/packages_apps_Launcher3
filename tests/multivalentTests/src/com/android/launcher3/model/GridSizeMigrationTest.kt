@@ -30,6 +30,7 @@ import com.android.launcher3.LauncherSettings.Favorites.*
 import com.android.launcher3.WorkspaceLayoutManager.FIRST_SCREEN_ID
 import com.android.launcher3.dagger.LauncherAppComponent
 import com.android.launcher3.model.GridSizeMigrationTest.FirstRowModule
+import com.android.launcher3.model.data.FolderInfo
 import com.android.launcher3.model.data.ItemInfo
 import com.android.launcher3.pm.UserCache
 import com.android.launcher3.provider.LauncherDbUtils
@@ -39,6 +40,7 @@ import com.google.common.truth.Truth.assertThat
 import dagger.Module
 import dagger.Provides
 import dagger.multibindings.ElementsIntoSet
+import java.io.File
 import javax.inject.Named
 import org.junit.After
 import org.junit.Before
@@ -959,6 +961,36 @@ class GridSizeMigrationTest {
     @Test
     fun resizedFolderMigration_smallerGridKeepsFolderAndContents() {
         verifyResizedFolderMigration(4, 4, Point(3, 3), 3, 3)
+    }
+
+    @Test
+    fun migratedFolder_keepsCustomThumbnail() {
+        val folderId = addItem(ITEM_TYPE_FOLDER, 1, CONTAINER_DESKTOP, 0, 0, null, 1, TMP_TABLE)
+        addItem(ITEM_TYPE_APPLICATION, 0, folderId, 0, 0, testPackage1, 2, TMP_TABLE)
+        addItem(ITEM_TYPE_APPLICATION, 0, folderId, 1, 0, testPackage2, 3, TMP_TABLE)
+        db.update(TMP_TABLE, ContentValues().apply {
+            put(OPTIONS, FolderInfo.FLAG_CUSTOM_THUMBNAIL)
+        }, "$_ID=$folderId", null)
+        val thumbnails = File(context.filesDir, "folder_thumbnails").apply { mkdirs() }
+        File(thumbnails, "$folderId.png").writeText("picture")
+
+        context.appComponent.createNewGridSizeMigrationLogic().migrateWorkspace(
+            DbReader(db, TMP_TABLE, context),
+            DbReader(db, TABLE_NAME, context),
+            dbHelper,
+            Point(4, 4),
+            mutableListOf(),
+        )
+
+        db.query(TABLE_NAME, arrayOf(_ID, OPTIONS), "$ITEM_TYPE=$ITEM_TYPE_FOLDER",
+            null, null, null, null).use { cursor ->
+            assertThat(cursor.count).isEqualTo(1)
+            cursor.moveToFirst()
+            val newId = cursor.getInt(0)
+            assertThat(newId).isNotEqualTo(folderId)
+            assertThat(cursor.getInt(1)).isEqualTo(FolderInfo.FLAG_CUSTOM_THUMBNAIL)
+            assertThat(File(thumbnails, "$newId.png").readText()).isEqualTo("picture")
+        }
     }
 
     private fun verifyResizedFolderMigration(

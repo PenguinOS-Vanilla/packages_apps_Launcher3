@@ -25,6 +25,8 @@ import com.android.launcher3.GridType.Companion.GRID_TYPE_STANDARD
 import com.android.launcher3.InvariantDeviceProfile
 import com.android.launcher3.LauncherSettings
 import com.android.launcher3.Utilities
+import com.android.launcher3.folder.FolderThumbnailManager
+import com.android.launcher3.model.data.FolderInfo
 import com.android.launcher3.util.IntArray
 
 /**
@@ -69,43 +71,66 @@ object GridSizeMigrationDBController {
             destDeviceState.gridType == GRID_TYPE_STANDARD
 
     fun insertEntryInDb(
+        context: Context,
         helper: DatabaseHelper,
         entry: DbEntry,
         srcTableName: String,
         destTableName: String,
         idsInUse: List<Int>,
     ) {
-        val id = copyEntryAndUpdate(helper, entry, srcTableName, destTableName, idsInUse)
+        val id = copyEntryAndUpdate(context, helper, entry, srcTableName, destTableName, idsInUse)
         if (
             entry.itemType == LauncherSettings.Favorites.ITEM_TYPE_FOLDER ||
                 entry.itemType == LauncherSettings.Favorites.ITEM_TYPE_APP_GROUP
         ) {
             for (itemIds in entry.mFolderItems.values) {
                 for (itemId in itemIds) {
-                    copyEntryAndUpdate(helper, itemId, id, srcTableName, destTableName, idsInUse)
+                    copyEntryAndUpdate(
+                        context,
+                        helper,
+                        itemId,
+                        id,
+                        srcTableName,
+                        destTableName,
+                        idsInUse,
+                    )
                 }
             }
         }
     }
 
     private fun copyEntryAndUpdate(
+        context: Context,
         helper: DatabaseHelper,
         entry: DbEntry,
         srcTableName: String,
         destTableName: String,
         idsInUse: List<Int>,
-    ): Int = copyEntryAndUpdate(helper, entry, -1, -1, srcTableName, destTableName, idsInUse)
+    ): Int =
+        copyEntryAndUpdate(context, helper, entry, -1, -1, srcTableName, destTableName, idsInUse)
 
     private fun copyEntryAndUpdate(
+        context: Context,
         helper: DatabaseHelper,
         id: Int,
         folderId: Int,
         srcTableName: String,
         destTableName: String,
         idsInUse: List<Int>,
-    ): Int = copyEntryAndUpdate(helper, null, id, folderId, srcTableName, destTableName, idsInUse)
+    ): Int =
+        copyEntryAndUpdate(
+            context,
+            helper,
+            null,
+            id,
+            folderId,
+            srcTableName,
+            destTableName,
+            idsInUse,
+        )
 
     private fun copyEntryAndUpdate(
+        context: Context,
         helper: DatabaseHelper,
         entry: DbEntry?,
         id: Int,
@@ -115,11 +140,13 @@ object GridSizeMigrationDBController {
         idsInUse: List<Int>,
     ): Int {
         var newId = -1
+        val oldId = entry?.id ?: id
+        val isFolder = entry?.itemType == LauncherSettings.Favorites.ITEM_TYPE_FOLDER
         val c =
             helper.writableDatabase.query(
                 srcTableName,
                 null,
-                LauncherSettings.Favorites._ID + " = '" + (entry?.id ?: id) + "'",
+                LauncherSettings.Favorites._ID + " = '" + oldId + "'",
                 null,
                 null,
                 null,
@@ -132,7 +159,23 @@ object GridSizeMigrationDBController {
                 ?: values.put(LauncherSettings.Favorites.CONTAINER, folderId)
             do {
                 newId = helper.generateNewItemId()
-            } while (idsInUse.contains(newId))
+                // Thumbnails are stored by folder id, so leave those of other grids alone.
+            } while (
+                idsInUse.contains(newId) ||
+                    (isFolder && FolderThumbnailManager.exists(context, newId))
+            )
+            if (isFolder) {
+                val options =
+                    FolderThumbnailManager.migrateOptions(
+                        context,
+                        oldId,
+                        values.getAsInteger(LauncherSettings.Favorites.OPTIONS) ?: 0,
+                    )
+                values.put(LauncherSettings.Favorites.OPTIONS, options)
+                if (options and FolderInfo.FLAG_CUSTOM_THUMBNAIL != 0) {
+                    FolderThumbnailManager.copy(context, oldId, newId)
+                }
+            }
             values.put(LauncherSettings.Favorites._ID, newId)
             helper.writableDatabase.insert(destTableName, null, values)
         }
