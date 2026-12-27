@@ -16,7 +16,8 @@
 
 package com.android.launcher3.allapps;
 
-import static com.android.app.animation.Interpolators.EMPHASIZED;
+import static com.android.app.animation.Interpolators.DECELERATE;
+import static com.android.app.animation.Interpolators.LINEAR;
 import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 
 import android.animation.Animator;
@@ -72,12 +73,18 @@ public class CaddyCategoryView extends AbstractFloatingView {
     private static final int COLUMNS = 4;
     private static final int TABLET_WIDTH_DP = 600;
     private static final int SCRIM_ALPHA = 0x59;
-    private static final long OPEN_DURATION = 420;
-    private static final long CLOSE_DURATION = 360;
+    // Springs timed from iOS's App Library.
+    private static final float SPRING_OMEGA = 13f;
+    private static final long STAGGER = 6;
+    private static final int MAX_STAGGER_STEPS = 5;
+    private static final long SETTLE_DURATION = 560;
+    private static final long BEHIND_OUT = 110;
+    private static final long BEHIND_RETURN_DELAY = 160;
+    private static final long BEHIND_RETURN = 400;
+    private static final long TITLE_IN_DELAY = 110;
+    private static final long TITLE_IN = 120;
+    private static final long TITLE_OUT = 110;
     private static final float BEHIND_SCALE = 0.92f;
-    private static final float LATE_FADE_START = 0.55f;
-    private static final float BEHIND_GONE_BY = 0.45f;
-    private static final float BEHIND_RETURNS_BELOW = 0.4f;
 
     private final ActivityContext mActivityContext;
     private final Rect mTileRect = new Rect();
@@ -90,6 +97,13 @@ public class CaddyCategoryView extends AbstractFloatingView {
     private View mGridBehind;
     private ValueAnimator mAnimator;
     private boolean mClosing;
+    // From the card (0) to its place (1). A run reversed midway carries on from there.
+    private float[] mProgress;
+    private float[] mStartProgress;
+    private float mBehind;
+    private float mStartBehind;
+    private float mTitleAlpha;
+    private float mStartTitle;
 
     private float[] mFromX;
     private float[] mFromY;
@@ -226,25 +240,26 @@ public class CaddyCategoryView extends AbstractFloatingView {
     private void animateOpenFrom(FolderIcon tile) {
         mActivityContext.getDragLayer().getDescendantRectRelativeToSelf(tile, mTileRect);
         mGridBehind = gridHolding(tile);
-        setVisibility(INVISIBLE);
+        // The first frame comes out at full size, so it is drawn unseen.
+        setAlpha(0f);
         getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 getViewTreeObserver().removeOnPreDrawListener(this);
                 measureFlights();
-                setVisibility(VISIBLE);
-                setTileIconsHidden(true);
                 if (mGridBehind != null) {
                     mGridBehind.setPivotX(mTileRect.centerX());
                     mGridBehind.setPivotY(mTileRect.centerY());
                     mGridBehind.setLayerType(LAYER_TYPE_HARDWARE, null);
                 }
-                for (BubbleTextView icon : mIcons) {
-                    icon.setLayerType(LAYER_TYPE_HARDWARE, null);
-                }
-                applyProgress(0f);
-                post(() -> runTo(1f, null));
-                return false;
+                applyProgress();
+                post(() -> {
+                    if (!mIsOpen || mClosing) return;
+                    setAlpha(1f);
+                    setTileIconsHidden(true);
+                    runTo(1f, null);
+                });
+                return true;
             }
         });
     }
@@ -255,6 +270,8 @@ public class CaddyCategoryView extends AbstractFloatingView {
         mFromY = new float[count];
         mFromScale = new float[count];
         mDrawnInTile = new boolean[count];
+        mProgress = new float[count];
+        mStartProgress = new float[count];
         LargeFolderPreview preview = mTile.getLargeFolderPreview();
         BaseDragLayer<?> dragLayer = mActivityContext.getDragLayer();
         Rect dest = new Rect();
@@ -315,28 +332,26 @@ public class CaddyCategoryView extends AbstractFloatingView {
     }
 
     private void runTo(float target, @Nullable Runnable onEnd) {
-        float from = 0f;
         if (mAnimator != null) {
-            from = (float) mAnimator.getAnimatedValue();
             mAnimator.removeAllListeners();
             mAnimator.cancel();
-        } else if (target == 0f) {
-            from = 1f;
         }
         mClosing = target == 0f;
-        mAnimator = ValueAnimator.ofFloat(from, target);
-        mAnimator.setDuration((long) ((target == 1f ? OPEN_DURATION : CLOSE_DURATION)
-                * Math.abs(target - from)));
-        mAnimator.setInterpolator(EMPHASIZED);
-        mAnimator.addUpdateListener(a -> applyProgress((float) a.getAnimatedValue()));
+        System.arraycopy(mProgress, 0, mStartProgress, 0, mProgress.length);
+        mStartBehind = mBehind;
+        mStartTitle = mTitleAlpha;
+        mAnimator = ValueAnimator.ofFloat(0f, 1f);
+        mAnimator.setDuration(SETTLE_DURATION + STAGGER * MAX_STAGGER_STEPS);
+        mAnimator.setInterpolator(LINEAR);
+        mAnimator.addUpdateListener(a -> {
+            step(a.getCurrentPlayTime(), target);
+            applyProgress();
+        });
         mAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                if (target == 1f) {
-                    for (BubbleTextView icon : mIcons) {
-                        icon.setLayerType(LAYER_TYPE_NONE, null);
-                    }
-                }
+                step(Long.MAX_VALUE / 2, target);
+                applyProgress();
                 if (onEnd != null) {
                     onEnd.run();
                 }
@@ -345,32 +360,65 @@ public class CaddyCategoryView extends AbstractFloatingView {
         mAnimator.start();
     }
 
-    private void applyProgress(float progress) {
-        float late = Utilities.boundToRange(
-                (progress - LATE_FADE_START) / (1f - LATE_FADE_START), 0f, 1f);
+    private void step(long elapsed, float target) {
+        int count = mProgress.length;
+        for (int i = 0; i < count; i++) {
+            int order = mClosing ? count - 1 - i : i;
+            long delay = STAGGER * Math.min(order, MAX_STAGGER_STEPS);
+            float s = spring(elapsed - delay);
+            mProgress[i] = mStartProgress[i] + (target - mStartProgress[i]) * s;
+        }
+        if (mClosing) {
+            mBehind = mStartBehind * (1f - DECELERATE.getInterpolation(
+                    phase(elapsed, BEHIND_RETURN_DELAY, BEHIND_RETURN)));
+            mTitleAlpha = mStartTitle * (1f - phase(elapsed, 0, TITLE_OUT));
+        } else {
+            mBehind = mStartBehind + (1f - mStartBehind) * DECELERATE.getInterpolation(
+                    phase(elapsed, 0, BEHIND_OUT));
+            mTitleAlpha = mStartTitle + (1f - mStartTitle)
+                    * phase(elapsed, TITLE_IN_DELAY, TITLE_IN);
+        }
+    }
+
+    private static float phase(long elapsed, long delay, long duration) {
+        return Utilities.boundToRange((elapsed - delay) / (float) duration, 0f, 1f);
+    }
+
+    /** A critically damped spring from rest, scaled so it ends exactly at 1. */
+    private static float spring(long elapsedMs) {
+        if (elapsedMs <= 0) return 0f;
+        float end = springRaw(SETTLE_DURATION / 1000f);
+        return Math.min(1f, springRaw(elapsedMs / 1000f) / end);
+    }
+
+    private static float springRaw(float seconds) {
+        float wt = SPRING_OMEGA * seconds;
+        return 1f - (1f + wt) * (float) Math.exp(-wt);
+    }
+
+    private void applyProgress() {
         for (int i = 0; i < mIcons.size(); i++) {
             BubbleTextView icon = mIcons.get(i);
+            float progress = mProgress[i];
             float remaining = 1f - progress;
             icon.setTranslationX(mFromX[i] * remaining);
             icon.setTranslationY(mFromY[i] * remaining);
             float scale = Utilities.mapRange(progress, mFromScale[i], 1f);
             icon.setScaleX(scale);
             icon.setScaleY(scale);
-            icon.setAlpha(mDrawnInTile[i] ? 1f : late);
-            icon.getFloatingViewTextAlpha().setValue(late);
+            icon.setAlpha(mDrawnInTile[i] ? 1f : mTitleAlpha * progress);
+            icon.getFloatingViewTextAlpha().setValue(mTitleAlpha);
         }
-        mTitle.setAlpha(late);
-        mTitle.setTranslationY(dp(12) * (1f - progress));
+        mTitle.setAlpha(mTitleAlpha);
+        float lead = mProgress.length > 0 ? mProgress[0] : mTitleAlpha;
+        mTitle.setTranslationY(dp(12) * (1f - lead));
         if (mGridBehind != null) {
-            float away = mClosing
-                    ? Utilities.boundToRange(progress / BEHIND_RETURNS_BELOW, 0f, 1f)
-                    : Utilities.boundToRange(progress / BEHIND_GONE_BY, 0f, 1f);
-            mGridBehind.setAlpha(1f - away);
-            float behind = Utilities.mapRange(away, 1f, BEHIND_SCALE);
+            mGridBehind.setAlpha(1f - mBehind);
+            float behind = Utilities.mapRange(mBehind, 1f, BEHIND_SCALE);
             mGridBehind.setScaleX(behind);
             mGridBehind.setScaleY(behind);
         }
-        setScrimAlpha(Math.round(SCRIM_ALPHA * progress));
+        setScrimAlpha(Math.round(SCRIM_ALPHA * mBehind));
     }
 
     private void setTileIconsHidden(boolean hidden) {
@@ -397,9 +445,6 @@ public class CaddyCategoryView extends AbstractFloatingView {
             return;
         }
         mScroller.scrollTo(0, 0);
-        for (BubbleTextView icon : mIcons) {
-            icon.setLayerType(LAYER_TYPE_HARDWARE, null);
-        }
         runTo(0f, this::closeComplete);
     }
 
