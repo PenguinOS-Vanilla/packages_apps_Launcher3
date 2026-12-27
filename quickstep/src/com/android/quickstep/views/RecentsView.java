@@ -1564,6 +1564,9 @@ public abstract class RecentsView<
                 return taskView;
             }
         }
+        if (taskIds.length < 2) {
+            return null;
+        }
         // The system tracks a split with a third app as its two-task pair.
         for (TaskView taskView : getTaskViews()) {
             int[] taskViewIds = taskView.getTaskIds();
