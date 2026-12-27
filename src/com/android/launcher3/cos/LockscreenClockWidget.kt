@@ -5,6 +5,7 @@
 
 package com.android.launcher3.cos
 
+import android.animation.ValueAnimator
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
@@ -13,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -30,6 +32,8 @@ import com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR
 import com.android.launcher3.widget.LauncherAppWidgetHostView
 import com.android.launcher3.widget.LauncherAppWidgetProviderInfo
 import com.android.launcher3.widget.custom.CustomWidget
+import com.android.systemui.shared.clocks.ClockGlassMaterial
+import com.android.systemui.shared.clocks.FluidDate
 import kotlin.math.min
 
 object LockscreenClockWidget : CustomWidget {
@@ -60,6 +64,8 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
     private val face = FaceView(context)
     private var session: Messenger? = null
     private var opening = false
+    private var failures = 0
+    private val reopen = Runnable { if (isAttachedToWindow) open() }
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { onState(it); true })
 
     var fluid: CosClockView? = null
@@ -67,6 +73,22 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
 
     val snapshot: Bitmap?
         get() = face.image
+
+    private var glassMaterial: ClockGlassMaterial? = null
+    private var glassOn = false
+    private var glassClockOnly = false
+    private var glassLens = 0f
+
+    private var shadeFade: ValueAnimator? = null
+    private val onShade: (Boolean) -> Unit = { open ->
+        shadeFade?.cancel()
+        shadeFade =
+            ValueAnimator.ofFloat(transitionAlpha, if (open) 0f else 1f).apply {
+                duration = if (open) SHADE_FADE_OUT_MS else SHADE_FADE_IN_MS
+                addUpdateListener { transitionAlpha = it.animatedValue as Float }
+                start()
+            }
+    }
 
     private val release = Runnable {
         send(MSG_DESTROY, 0, 0)
@@ -83,6 +105,8 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
         super.onAttachedToWindow()
         MAIN_EXECUTOR.handler.removeCallbacks(release)
         clipToOutline = false
+        transitionAlpha = if (CosClock.shadeOpen) 0f else 1f
+        CosClock.addShadeListener(onShade)
         if (face.parent !== this) {
             removeAllViews()
             addView(face, MATCH, MATCH)
@@ -96,6 +120,9 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
     override fun getErrorView(): View = View(context)
 
     override fun onDetachedFromWindow() {
+        CosClock.removeShadeListener(onShade)
+        shadeFade?.cancel()
+        MAIN_EXECUTOR.handler.removeCallbacks(reopen)
         MAIN_EXECUTOR.handler.postDelayed(release, RELEASE_DELAY_MS)
         super.onDetachedFromWindow()
     }
@@ -118,9 +145,33 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
                     .getOrNull()
             MAIN_EXECUTOR.execute {
                 opening = false
-                session = reply?.getParcelable(KEY_CALLBACK, Messenger::class.java)
+                val opened = reply?.getParcelable(KEY_CALLBACK, Messenger::class.java)
+                session = opened
+                if (opened == null) {
+                    openLater()
+                    return@execute
+                }
+                failures = 0
+                runCatching {
+                        opened.binder.linkToDeath({ MAIN_EXECUTOR.execute { onDied(opened) } }, 0)
+                    }
+                    .onFailure { onDied(opened) }
             }
         }
+    }
+
+    /** SystemUI restarted: its clock went with it. */
+    private fun onDied(gone: Messenger) {
+        if (session !== gone) return
+        session = null
+        CosClock.shadeOpen = false
+        openLater()
+    }
+
+    private fun openLater() {
+        val delay = REOPEN_DELAY_MS shl min(failures++, MAX_BACKOFF)
+        MAIN_EXECUTOR.handler.removeCallbacks(reopen)
+        MAIN_EXECUTOR.handler.postDelayed(reopen, delay)
     }
 
     private fun send(what: Int, arg1: Int, arg2: Int) {
@@ -128,6 +179,10 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
     }
 
     private fun onState(message: Message) {
+        if (message.what == MSG_SHADE) {
+            CosClock.shadeOpen = message.arg1 == 1
+            return
+        }
         if (message.what != MSG_STATE) return
         val state = message.data
         state.getParcelable(KEY_SNAPSHOT, Bitmap::class.java)?.let { face.image = it }
@@ -139,6 +194,37 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
             fluid = null
         }
         face.visibility = if (isFluid) INVISIBLE else VISIBLE
+        readGlass(state)
+        fluid?.glass?.set(glassMaterial.takeIf { glassOn }, glassClockOnly, glassLens)
+        val temperature = state.getString(KEY_WEATHER)
+        val icon = state.getParcelable(KEY_WEATHER_ICON, Bitmap::class.java)
+        fluid?.weather =
+            if (temperature == null || icon == null) null
+            else FluidDate.Weather(temperature, BitmapDrawable(resources, icon))
+    }
+
+    private fun readGlass(state: Bundle) {
+        glassOn = state.getBoolean(KEY_GLASS)
+        if (!glassOn) return
+        glassClockOnly = state.getBoolean(KEY_GLASS_CLOCK_ONLY)
+        glassLens = state.getFloat(KEY_GLASS_LENS)
+        val clear = state.getParcelable(KEY_GLASS_CLEAR, Bitmap::class.java) ?: return
+        val blurred = state.getParcelable(KEY_GLASS_BLURRED, Bitmap::class.java) ?: return
+        val sides =
+            Bitmap.createScaledBitmap(
+                blurred,
+                (blurred.width / 2).coerceAtLeast(1),
+                (blurred.height / 2).coerceAtLeast(1),
+                true,
+            )
+        glassMaterial =
+            ClockGlassMaterial(
+                clear,
+                blurred,
+                sides,
+                state.getInt(KEY_GLASS_SCREEN_WIDTH).coerceAtLeast(1),
+                state.getInt(KEY_GLASS_SCREEN_HEIGHT).coerceAtLeast(1),
+            )
     }
 
     fun setClockHidden(hidden: Boolean) {
@@ -186,6 +272,10 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
         const val TAG = "LockscreenClockWidget"
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val RELEASE_DELAY_MS = 5000L
+        const val REOPEN_DELAY_MS = 2000L
+        const val MAX_BACKOFF = 5
+        const val SHADE_FADE_OUT_MS = 150L
+        const val SHADE_FADE_IN_MS = 200L
         val PROVIDER: Uri = Uri.parse("content://com.android.systemui.customization")
 
         const val METHOD = "home_clock"
@@ -195,7 +285,17 @@ class LockscreenClockWidgetView(context: Context) : LauncherAppWidgetHostView(co
         const val KEY_CALLBACK = "callback"
         const val KEY_FLUID = "fluid"
         const val KEY_SNAPSHOT = "snapshot"
+        const val KEY_WEATHER = "weather"
+        const val KEY_WEATHER_ICON = "weather_icon"
+        const val KEY_GLASS = "glass"
+        const val KEY_GLASS_CLOCK_ONLY = "glass_clock_only"
+        const val KEY_GLASS_LENS = "glass_lens"
+        const val KEY_GLASS_CLEAR = "glass_clear"
+        const val KEY_GLASS_BLURRED = "glass_blurred"
+        const val KEY_GLASS_SCREEN_WIDTH = "glass_screen_width"
+        const val KEY_GLASS_SCREEN_HEIGHT = "glass_screen_height"
         const val MSG_STATE = 1
         const val MSG_DESTROY = 3
+        const val MSG_SHADE = 4
     }
 }

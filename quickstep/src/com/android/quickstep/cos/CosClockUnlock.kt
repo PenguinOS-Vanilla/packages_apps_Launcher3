@@ -6,6 +6,7 @@
 package com.android.quickstep.cos
 
 import android.animation.ValueAnimator
+import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -23,9 +24,14 @@ import com.android.launcher3.CellLayout
 import com.android.launcher3.LauncherState
 import com.android.launcher3.Utilities
 import com.android.launcher3.cos.CosClock
+import com.android.launcher3.cos.CosClockGlass
+import com.android.launcher3.cos.CosClockView
 import com.android.launcher3.cos.LockscreenClockWidgetView
 import com.android.launcher3.uioverrides.QuickstepLauncher
 import com.android.quickstep.SystemUiProxy
+import com.android.systemui.shared.clocks.FluidDigits
+import com.android.systemui.shared.clocks.FluidMorph
+import com.android.systemui.shared.clocks.FluidStagger
 import com.android.systemui.shared.system.smartspace.ILauncherUnlockAnimationController
 import com.android.systemui.shared.system.smartspace.SmartspaceState
 import kotlin.math.PI
@@ -38,6 +44,8 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
     private var flight: Flight? = null
     private val springs = ArrayList<SpringAnimation>()
     private var playing = false
+    // The home clock SystemUI flies to the always-on display while the screen locks.
+    private var sleeping: CosClockView? = null
 
     override fun prepareForUnlock(animateClock: Boolean, clockBounds: Rect, fontHeight: Int) {
         val bounds = Rect(clockBounds)
@@ -59,14 +67,36 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
 
     override fun setSmartspaceSelectedPage(selectedPage: Int) {}
 
-    override fun setSmartspaceVisibility(visibility: Int) {}
-
-    override fun dispatchSmartspaceStateToSysui() {
-        main.post { dispatchClockState() }
+    // SystemUI hides the home clock while it draws it flying to the always-on display.
+    override fun setSmartspaceVisibility(visibility: Int) {
+        main.post {
+            if (visibility == View.VISIBLE) {
+                wake()
+            } else if (!playing && flight == null) {
+                val clock = landingClock()?.fluid ?: return@post
+                sleeping = clock
+                clock.asleep = true
+            }
+        }
     }
 
-    fun dispatchClockState() {
-        val widget = landingClock()
+    override fun dispatchSmartspaceStateToSysui() {
+        main.post { if (!playing && flight == null) dispatchClockState(locking = true) }
+    }
+
+    private fun wake() {
+        sleeping?.asleep = false
+        sleeping = null
+    }
+
+    @JvmOverloads
+    fun dispatchClockState(locking: Boolean = false) {
+        // Sent on stop too: the launcher no longer shows, so its clock may show again.
+        if (!locking) wake()
+        val widget =
+            landingClock()?.takeIf {
+                !locking || (launcher.isStarted && it.isShown && it.transitionAlpha > 0.5f)
+            }
         val state = SmartspaceState()
         val rect = widget?.let { settledClock(it, launcher.dragLayer) }?.first
         if (rect != null) {
@@ -82,6 +112,7 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
 
     private fun prepare(bounds: Rect?, fontHeight: Int) {
         stop()
+        wake()
         playing = false
         launcher.hotseat?.setLiveGlassWhileScaled(true)
         content().forEach {
@@ -119,14 +150,7 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
             if (views.isEmpty()) finish()
         } else {
             flight.flying = true
-            val progress = FloatValueHolder(0f)
-            springs +=
-                SpringAnimation(progress).apply {
-                    spring = force(1f, CLOCK_RESPONSE, 0f)
-                    setMinimumVisibleChange(0.002f)
-                    addUpdateListener { _, value, _ -> flight.progress = value }
-                    addEndListener { _, _, _, _ -> finish() }
-                }
+            flight.fly()
         }
         springs.forEach { it.start() }
     }
@@ -141,6 +165,7 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
             it.alpha = 1f
         }
         launcher.hotseat?.setLiveGlassWhileScaled(false)
+        wake()
         flight?.land()
         flight = null
     }
@@ -185,12 +210,6 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
         protected val layer: ViewGroup = launcher.dragLayer
         protected val start = RectF(bounds)
 
-        var progress = 0f
-            set(value) {
-                field = value
-                invalidate()
-            }
-
         var flying = false
             set(value) {
                 field = value
@@ -220,6 +239,8 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
             layer.addView(this, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
 
+        abstract fun fly()
+
         abstract fun land()
 
         // Where the widget's clock is on screen right now, zoom and all. Aiming at this (rather
@@ -234,41 +255,74 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
     private inner class FluidFlight(widget: LockscreenClockWidgetView, bounds: Rect, fontHeight: Int) :
         Flight(widget, bounds) {
         private val clock = widget.fluid!!
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val time = clock.currentTime
-        private val from: CosClock.Pose
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val datePaint = CosClock.datePaint(launcher)
+        private val lockColors = CosClock.colors(launcher, WallpaperManager.FLAG_LOCK)
+        private val morph = FluidMorph(FluidStagger.Unlock)
+        // The home clock's glass when the lock clock has it, so the flight lands as it looks.
+        private val glass = CosClockGlass(this).also { it.copyFrom(clock.glass) }
+        private val from: FluidDigits.Pose
+        private var lastFrame = 0L
+        private var blend = 0f
 
         init {
-            val height = fontHeight.coerceIn(1, 1000)
-            from =
-                CosClock.Pose(
-                    start.left,
-                    start.top,
-                    CosClock.textSizeFor(paint, time, start.width(), height),
-                    height.toFloat(),
-                )
-            clock.digitsShown = false
-            clock.dateAlpha = 0f
+            val stacked = fontHeight >= FluidDigits.STACKED
+            val stretch = (fontHeight % FluidDigits.STACKED).toFloat().coerceIn(1f, 1000f)
+            val em =
+                if (stacked) FluidDigits.stackedWidth(1f) else FluidDigits.width(time, 1f, stretch)
+            from = FluidDigits.Pose(start.left, start.top, start.width() / em, stretch, stacked)
+            clock.shown = false
         }
 
-        private fun end(): CosClock.Pose {
+        private fun end(): List<FluidDigits.Cell>? {
             val rest = clock.pose()
-            val (rect, scale) = liveClock() ?: return from
-            return CosClock.Pose(rect.left, rect.top, rest.textSize * scale, rest.height)
+            val (rect, scale) = liveClock() ?: return null
+            return FluidDigits.Pose(rect.left, rect.top, rest.size * scale, rest.stretch)
+                .cells(time, clock.dateGap * scale)
+        }
+
+        override fun fly() {
+            val end = end()
+            if (end == null) {
+                post { finish() }
+                return
+            }
+            morph.start(from.cells(time, clock.dateGap), end)
         }
 
         override fun onDraw(canvas: Canvas) {
-            CosClock.draw(canvas, paint, time, from.lerp(end(), progress), clock.clockTint, 1f)
+            val end = end() ?: return
+            val now = drawingTime
+            if (lastFrame != 0L) {
+                val seconds = (now - lastFrame) / 1000f
+                morph.step(seconds)
+                val scale = ValueAnimator.getDurationScale()
+                blend =
+                    if (scale <= 0f) 1f
+                    else (blend + seconds / (COLOR_SECONDS * scale)).coerceAtMost(1f)
+            }
+            lastFrame = now
+            val cells = morph.apply(end)
+            // The flight draws in the drag layer's coordinates, this view's minus its offset.
+            CosClock.drawFace(
+                canvas,
+                glass,
+                cells,
+                paint,
+                lockColors.lerp(clock.colors, blend),
+                clock.date,
+                clock.weather,
+                datePaint,
+                -left.toFloat(),
+                -top.toFloat(),
+            )
+            if (morph.running) postInvalidateOnAnimation() else post { if (flight === this) finish() }
         }
 
         override fun land() {
             remove()
-            clock.digitsShown = true
-            ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = DATE_FADE_MS
-                addUpdateListener { clock.dateAlpha = it.animatedValue as Float }
-                start()
-            }
+            clock.shown = true
         }
     }
 
@@ -280,9 +334,23 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
     ) : Flight(widget, bounds) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val box = RectF()
+        private var progress = 0f
 
         init {
             widget.setClockHidden(true)
+        }
+
+        override fun fly() {
+            springs +=
+                SpringAnimation(FloatValueHolder(0f)).apply {
+                    spring = force(1f, CLOCK_RESPONSE, 0f)
+                    setMinimumVisibleChange(0.002f)
+                    addUpdateListener { _, value, _ ->
+                        progress = value
+                        invalidate()
+                    }
+                    addEndListener { _, _, _, _ -> finish() }
+                }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -316,7 +384,7 @@ class CosClockUnlock(private val launcher: QuickstepLauncher) :
         const val ICON_RESPONSE = 0.45f
         const val ICON_BOUNCE = 0.12f
         const val ALPHA_RESPONSE = 0.2f
-        const val DATE_FADE_MS = 200L
+        const val COLOR_SECONDS = 0.3f
         const val FAIL_SAFE_MS = 2500L
 
         fun force(to: Float, response: Float, bounce: Float) =
