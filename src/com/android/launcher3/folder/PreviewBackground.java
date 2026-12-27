@@ -62,6 +62,7 @@ import com.android.launcher3.LauncherPrefs;
 import com.android.launcher3.LauncherSettings;
 import com.android.launcher3.util.PenguinDockGlass;
 import com.android.launcher3.util.WallpaperBackdrop;
+import com.android.launcher3.util.IosLayout;
 import com.android.launcher3.util.LiquidGlass;
 import com.android.launcher3.Utilities;
 import com.android.launcher3.views.ActivityContext;
@@ -485,11 +486,20 @@ public class PreviewBackground extends DelegatedCellDrawing {
         mPaint.setColor(getBgColor());
 
         RectF bounds = getBoundsAtScale(mScale);
-        if (!drawGlassTile(canvas, bounds)) {
+        boolean glassTile = drawGlassTile(canvas, bounds);
+        if (!glassTile) {
             drawShapeInBounds(canvas, bounds, mScale, mPaint);
         }
         drawShadow(canvas);
-        if (LiquidGlass.isFolderGlass(mContext)) {
+        if (IosLayout.isActive(mContext)) {
+            // The compositor glass lights its own rim.
+            if (!glassTile || mDrewBackdrop) {
+                mGlassBounds.set(bounds);
+                getDrawnShapePath(mGlassPath);
+                LiquidGlass.drawIosRim(mContext, canvas, mGlassBounds, getDrawnCornerRadius(),
+                        mGlassPath, 1f);
+            }
+        } else if (LiquidGlass.isFolderGlass(mContext)) {
             mGlassBounds.set(bounds);
             getDrawnShapePath(mGlassPath);
             LiquidGlass.drawRim(canvas, mGlassBounds, getDrawnCornerRadius(), mGlassPath,
@@ -553,9 +563,9 @@ public class PreviewBackground extends DelegatedCellDrawing {
             mGlassTile.setBlurDp(FOLDER_GLASS_BLUR_DP);
             mGlassTile.setAlpha(mGlassVisible ? 255 : 0);
         }
+        mGlassTile.setBlurScale(LiquidGlass.homeBlur(mContext));
         bounds.round(mGlassTileBounds);
         mGlassTile.setBounds(mGlassTileBounds);
-        mGlassTile.setBlurScale(LiquidGlass.blurScale(mContext));
         mGlassTile.setCornerRadius(getDrawnCornerRadius());
         mGlassTile.draw(canvas);
         return true;
@@ -572,12 +582,14 @@ public class PreviewBackground extends DelegatedCellDrawing {
 
     /** Draws the tile from the blurred still wallpaper. False when there is none. */
     private boolean drawBackdropTile(Canvas canvas, RectF bounds, FolderIcon icon) {
+        // The lens needs the live backdrop.
+        if (LiquidGlass.isFolderLens(mContext)) return false;
         View root = icon.getRootView();
         if (root == null || root == icon) return false;
         float density = mContext.getResources().getDisplayMetrics().density;
         Bitmap bitmap = WallpaperBackdrop.get(mContext).getBitmap(icon, root.getWidth(),
                 root.getHeight(), Math.max(1, Math.round(FOLDER_GLASS_BLUR_DP * density
-                        * LiquidGlass.blurScale(mContext))));
+                        * LiquidGlass.backdropBlur(mContext) * LiquidGlass.homeBlur(mContext))));
         if (bitmap == null) return false;
         if (bitmap != mBackdropBitmap) {
             mBackdropBitmap = bitmap;
@@ -595,12 +607,21 @@ public class PreviewBackground extends DelegatedCellDrawing {
         mBackdropShader.setLocalMatrix(mBackdropMatrix);
         drawShapeInBounds(canvas, bounds, mScale, mBackdropPaint);
 
+        int wash = LiquidGlass.folderWashColor(mContext);
+        if (wash != 0) {
+            mRimPaint.setStyle(Paint.Style.FILL);
+            mRimPaint.setColor(wash);
+            drawShapeInBounds(canvas, bounds, mScale, mRimPaint);
+        }
+
+        if (IosLayout.isActive(mContext)) return true;
         // The quiet rim of the dock glass.
         mRimBounds.set(bounds);
         mRimBounds.inset(density * 0.25f, density * 0.25f);
         mRimPaint.setStyle(Paint.Style.STROKE);
         mRimPaint.setStrokeWidth(density * 0.5f);
-        mRimPaint.setColor(0x33FFFFFF);
+        mRimPaint.setColor(0xFFFFFFFF);
+        mRimPaint.setAlpha(Math.round(0x33 * LiquidGlass.highlight(mContext)));
         drawShapeInBounds(canvas, mRimBounds, mScale, mRimPaint);
         return true;
     }

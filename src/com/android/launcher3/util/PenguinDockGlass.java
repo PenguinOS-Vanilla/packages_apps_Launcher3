@@ -57,6 +57,7 @@ public final class PenguinDockGlass extends Drawable {
     private int blurDp = -1;
     private float blurScale = 1f;
     private boolean plain;
+    private boolean iosRim;
     /** Alpha of the owner and its parents, which the compositor blur does not see. */
     private float viewAlpha = 1f;
     private final ViewTreeObserver.OnPreDrawListener viewAlphaWatcher;
@@ -116,7 +117,8 @@ public final class PenguinDockGlass extends Drawable {
         if (root == null || root == owner || root.getWidth() <= 0) return false;
         int dp = blurDp();
         Bitmap bitmap = com.android.launcher3.util.WallpaperBackdrop.get(owner.getContext())
-                .getBitmap(owner, root.getWidth(), root.getHeight(), Math.round(dp * density));
+                .getBitmap(owner, root.getWidth(), root.getHeight(), Math.max(1, Math.round(
+                        dp * density * LiquidGlass.backdropBlur(owner.getContext()))));
         if (bitmap == null) return false;
         if (bitmap != backdropBitmap) {
             backdropBitmap = bitmap;
@@ -158,7 +160,8 @@ public final class PenguinDockGlass extends Drawable {
             drawRim(canvas, radius, density, 1f);
             return;
         }
-        if (wallpaperBackdrop && drawBackdrop(canvas, radius, density)) {
+        if (wallpaperBackdrop && !LiquidGlass.isLens(owner.getContext())
+                && drawBackdrop(canvas, radius, density)) {
             backdropActive = true;
             if (blur != null) {
                 // A region made before the backdrop was ready keeps its last state until drawn.
@@ -166,12 +169,15 @@ public final class PenguinDockGlass extends Drawable {
                 blur.setBounds(getBounds());
                 blur.draw(canvas);
             }
+            drawWash(canvas, radius);
             drawRim(canvas, radius, density, 1f);
             return;
         }
         backdropActive = false;
         WindowManager wm = owner.getContext().getSystemService(WindowManager.class);
-        boolean enabled = wm != null && wm.isCrossWindowBlurEnabled();
+        // A software canvas, as Spotlight captures home with, cannot draw the blur region.
+        boolean enabled = canvas.isHardwareAccelerated() && wm != null
+                && wm.isCrossWindowBlurEnabled();
         float live = liveWarmupFrames > 0 ? 0f : 1f - flatProgress;
         if (enabled && owner.getViewRootImpl() != null) {
             if (blur == null) blur = owner.getViewRootImpl().createBackgroundBlurDrawable();
@@ -195,7 +201,7 @@ public final class PenguinDockGlass extends Drawable {
         // One shared home-dock material and radius for every glass surface. Without a live
         // blur, a plain fill stands in for the glass.
         boolean noGlass = !enabled || (blur == null && live > 0f);
-        if (navigator) {
+        if (navigator && !LiquidGlass.isLens(owner.getContext())) {
             drawNavigator(canvas, radius, density, noGlass, live);
             return;
         }
@@ -204,9 +210,11 @@ public final class PenguinDockGlass extends Drawable {
         paint.setColor(fill);
         paint.setAlpha(Math.round(colorAlpha(fill, alpha) * fillAlpha));
         canvas.drawRoundRect(rect, radius, radius, paint);
+        if (noGlass) drawWash(canvas, radius);
         // Live iOS glass gets its lit rim from SurfaceFlinger, so the flat one only shows as
         // much as the plain fill stands in for it.
-        float rimAlpha = !noGlass && LiquidGlass.isIosGlass(owner.getContext()) ? fillAlpha : 1f;
+        float rimAlpha = !noGlass && (LiquidGlass.isIosGlass(owner.getContext())
+                || LiquidGlass.isLens(owner.getContext())) ? fillAlpha : 1f;
         drawRim(canvas, radius, density, rimAlpha);
     }
 
@@ -271,6 +279,16 @@ public final class PenguinDockGlass extends Drawable {
         owner.invalidate();
     }
 
+    private void drawWash(Canvas canvas, float radius) {
+        int wash = LiquidGlass.washColor(owner.getContext());
+        if (wash == 0) return;
+        rect.set(getBounds());
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(wash);
+        paint.setAlpha(colorAlpha(wash, alpha));
+        canvas.drawRoundRect(rect, radius, radius, paint);
+    }
+
     private void drawRim(Canvas canvas, float radius, float density, float rimAlpha) {
         rect.set(getBounds());
         // The blur tint, washed over the glass.
@@ -281,9 +299,15 @@ public final class PenguinDockGlass extends Drawable {
             paint.setAlpha(colorAlpha(tint, alpha));
             canvas.drawRoundRect(rect, radius, radius, paint);
         }
+        if (iosRim || IosLayout.isActive(owner.getContext())) {
+            LiquidGlass.lightIosRim(owner.getContext(), canvas, rect, radius, null,
+                    alpha / 255f * rimAlpha);
+            return;
+        }
         if (LiquidGlass.drawEdgeHighlight(canvas, rect, radius, null, density, alpha / 255f)) {
             return;
         }
+        rimAlpha *= LiquidGlass.highlight(owner.getContext());
         if (rimAlpha <= 0f) return;
         rect.inset(density * 0.25f, density * 0.25f);
         paint.setStyle(Paint.Style.STROKE);
@@ -367,6 +391,13 @@ public final class PenguinDockGlass extends Drawable {
         this.plain = plain;
         invalidateSelf();
         owner.invalidate();
+    }
+
+    /** Lights the rim as in the iOS layout even while that is off. */
+    public void setIosRim(boolean iosRim) {
+        if (this.iosRim == iosRim) return;
+        this.iosRim = iosRim;
+        invalidateSelf();
     }
 
     /** Sets the frost in dp for this surface; -1 restores the dock's. */

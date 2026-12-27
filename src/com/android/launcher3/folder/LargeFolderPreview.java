@@ -402,9 +402,17 @@ public class LargeFolderPreview {
 
         // Frosted "fake blur" panel behind everything.
         float radius = mPanelRect.width() * 0.16f;
+        boolean glass = LiquidGlass.isFolderGlass(mIcon.getContext());
+        int panel = getPanelColor(mIcon.getContext());
+        mPanelPaint.setColor(glass ? LiquidGlass.frosted(mIcon.getContext(), panel) : panel);
         canvas.drawRoundRect(mPanelRect, radius, radius, mPanelPaint);
+        if (glass) {
+            mPanelPaint.setColor(LiquidGlass.washColor(mIcon.getContext()));
+            canvas.drawRoundRect(mPanelRect, radius, radius, mPanelPaint);
+        }
         canvas.drawRoundRect(mPanelRect, radius, radius, mPanelStrokePaint);
-        if (LiquidGlass.isFolderGlass(mIcon.getContext())) {
+        if (!LiquidGlass.drawIosRim(mIcon.getContext(), canvas, mPanelRect, radius, null, 1f)
+                && glass) {
             LiquidGlass.drawRim(canvas, mPanelRect, radius, null, mDensity, 0.8f);
         }
         if (mAccepting) {

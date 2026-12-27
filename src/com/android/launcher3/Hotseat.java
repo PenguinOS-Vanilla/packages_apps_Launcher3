@@ -127,6 +127,10 @@ public class Hotseat extends CellLayout implements Insettable {
     /** The optional hotseat background from Settings, drawn behind the dock row only. */
     private @Nullable Drawable mHotseatBackground;
     private int mHotseatBackgroundAlpha;
+    private @Nullable PenguinDockGlass mHotseatGlass;
+    private boolean mIosDockStyle;
+    private final Rect mPillRect = new Rect();
+    private final Rect mPillCell = new Rect();
     private final Rect mDockRect = new Rect();
     /** The Search pill's centre as a distance from the bottom of the home screen; -1 if none. */
     private int mSearchPillCentreFromBottom = -1;
@@ -155,7 +159,13 @@ public class Hotseat extends CellLayout implements Insettable {
         if (mDockContentBlur == progress) return;
         mDockContentBlur = progress;
         updateGlassFlatProgress();
-        if (mHotseatBackground != null) invalidate();
+        applyPillGlassAlpha();
+        invalidate();
+    }
+
+    /** The live glass would show as a hard-edged band behind the app drawer. */
+    private float lensGlassFade() {
+        return LiquidGlass.isLens(getContext()) ? 1f - mDockContentBlur : 1f;
     }
 
     /** Keeps the live glass while scaled by a RenderThread animation, which the glass follows. */
@@ -190,6 +200,89 @@ public class Hotseat extends CellLayout implements Insettable {
         invalidate();
     }
 
+    /** Returns false with no icons laid out. */
+    private boolean updatePillRect(View icons) {
+        int count = mCountX * mCountY;
+        if (count <= 0 || mCellWidth <= 0 || mCellHeight <= 0) return false;
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+        ShortcutAndWidgetContainer container = getShortcutsAndWidgets();
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View child = container.getChildAt(i);
+            if (child.getVisibility() == GONE
+                    || !(child.getLayoutParams() instanceof CellLayoutLayoutParams lp)) {
+                continue;
+            }
+            boolean tmp = lp.useTmpCoords && child.getVisibility() == VISIBLE;
+            int x = tmp ? lp.getTmpCellX() : lp.getCellX();
+            int y = tmp ? lp.getTmpCellY() : lp.getCellY();
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x + lp.cellHSpan - 1);
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y + lp.cellVSpan - 1);
+        }
+        if (minX == Integer.MAX_VALUE) {
+            minX = 0;
+            maxX = Math.max(0, mCountX - 1);
+            minY = 0;
+            maxY = Math.max(0, mCountY - 1);
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int iconSize = mActivity.getDeviceProfile().getWorkspaceProfile().getIconSizePx();
+        boolean iosDock = drawsIosDock();
+        int along = iosDock ? PenguinDockMetrics.iosDockPaddingPx(iconSize)
+                : Math.round(14 * density);
+        int across = iosDock ? along : Math.round(10 * density);
+        int padX = mHasVerticalHotseat ? across : along;
+        int padY = mHasVerticalHotseat ? along : across;
+        cellToRect(minX, minY, 1, 1, mPillCell);
+        float left = mPillCell.exactCenterX();
+        float top = mPillCell.exactCenterY();
+        cellToRect(maxX, maxY, 1, 1, mPillCell);
+        float right = mPillCell.exactCenterX();
+        float bottom = mPillCell.exactCenterY();
+        float tx = icons.getTranslationX();
+        float ty = icons.getTranslationY();
+        mPillRect.set(
+                Math.round(Math.min(left, right) - iconSize / 2f - padX + tx),
+                Math.round(Math.min(top, bottom) - iconSize / 2f - padY + ty),
+                Math.round(Math.max(left, right) + iconSize / 2f + padX + tx),
+                Math.round(Math.max(top, bottom) + iconSize / 2f + padY + ty));
+        return !mPillRect.isEmpty();
+    }
+
+    /** A capsule, or the iPhone dock's corners, which run parallel to the screen's. */
+    private float pillCornerRadius(Rect rect) {
+        float fraction = drawsIosDock() ? 0.45f : 0.5f;
+        return Math.min(rect.width(), rect.height()) * fraction;
+    }
+
+    private int searchPillGapPx() {
+        return getResources().getDimensionPixelSize(
+                PenguinDockMetrics.usesIosDock(mActivity.getDeviceProfile())
+                        ? R.dimen.home_search_pill_ios_dock_gap : R.dimen.home_search_pill_gap);
+    }
+
+    public void setIosDockStyle(boolean iosStyle) {
+        mIosDockStyle = iosStyle;
+        mDockGlass.setIosRim(iosStyle);
+        if (mHotseatGlass != null) mHotseatGlass.setIosRim(iosStyle);
+        invalidate();
+    }
+
+    private boolean drawsIosDock() {
+        return mIosDockStyle || PenguinDockMetrics.usesIosDock(mActivity.getDeviceProfile());
+    }
+
+    public void setHotseatGlass(boolean glass) {
+        if ((mHotseatGlass != null) == glass) return;
+        if (mHotseatGlass != null) mHotseatGlass.setAlpha(0);
+        mHotseatGlass = glass ? new PenguinDockGlass(this) : null;
+        if (glass) mHotseatGlass.setIosRim(mIosDockStyle);
+        updateGlassFlatProgress();
+        invalidate();
+    }
+
     @Override
     protected void dispatchDraw(android.graphics.Canvas canvas) {
         View icons = getShortcutsAndWidgets();
@@ -205,7 +298,7 @@ public class Hotseat extends CellLayout implements Insettable {
                     centre + iconHeight / 2 + verticalPad);
             mDockGlass.setBounds(mDockRect);
             mDockGlass.setWallpaperBackdrop(true);
-            mDockGlass.setAlpha(Math.round(255 * icons.getAlpha()));
+            mDockGlass.setAlpha(Math.round(255 * icons.getAlpha() * lensGlassFade()));
             mDockGlass.draw(canvas);
         } else {
             mDockRect.set(icons.getLeft(), icons.getTop(), icons.getRight(), icons.getBottom());
@@ -213,15 +306,32 @@ public class Hotseat extends CellLayout implements Insettable {
         // Fades with the dock icons, and out as home blurs behind the app drawer, where its
         // hard edge would otherwise show through the blurred dock.
         float backgroundAlpha = icons.getAlpha() * (1f - mDockContentBlur);
+        boolean hotseatGlass = mHotseatGlass != null && !naturalDock;
+        float density = getResources().getDisplayMetrics().density;
+        Rect backgroundRect = mDockRect;
+        if (hotseatGlass) {
+            backgroundRect = updatePillRect(icons) ? mPillRect : mDockRect;
+            // Fades out with the plain background as home blurs behind the app drawer.
+            boolean shown = mHotseatBackground != null && icons.getVisibility() == View.VISIBLE
+                    && backgroundAlpha > 0f && !backgroundRect.isEmpty();
+            mHotseatGlass.setCornerRadius(pillCornerRadius(backgroundRect));
+            mHotseatGlass.setBounds(backgroundRect);
+            mHotseatGlass.setAlpha(shown ? Math.round(255 * backgroundAlpha) : 0);
+            if (shown) mHotseatGlass.draw(canvas);
+        }
         if (mHotseatBackground != null && icons.getVisibility() == View.VISIBLE
-                && backgroundAlpha > 0f && !mDockRect.isEmpty()) {
-            if (naturalDock && mHotseatBackground instanceof GradientDrawable shape) {
+                && backgroundAlpha > 0f && !backgroundRect.isEmpty()) {
+            if ((naturalDock || hotseatGlass)
+                    && mHotseatBackground instanceof GradientDrawable shape) {
                 // The dock glass's corners.
-                shape.setCornerRadius(Math.min(28 * getResources().getDisplayMetrics().density,
-                        mDockRect.height() * 0.4f));
+                shape.setCornerRadius(naturalDock
+                        ? Math.min(28 * density, mDockRect.height() * 0.4f)
+                        : pillCornerRadius(backgroundRect));
             }
-            mHotseatBackground.setBounds(mDockRect);
-            mHotseatBackground.setAlpha(Math.round(mHotseatBackgroundAlpha * backgroundAlpha));
+            mHotseatBackground.setBounds(backgroundRect);
+            // Over the glass the opacity setting is a tint, kept light so the glass shows.
+            mHotseatBackground.setAlpha(Math.round(mHotseatBackgroundAlpha * backgroundAlpha
+                    * (hotseatGlass ? 0.5f : 1f)));
             mHotseatBackground.draw(canvas);
         }
         if (naturalDock) mDockCompanion.setAlpha(icons.getAlpha());
@@ -248,7 +358,8 @@ public class Hotseat extends CellLayout implements Insettable {
     private void applySearchPillLook() {
         Context context = getContext();
         boolean glass = LiquidGlass.setting(context, LiquidGlass.SEARCH_GLASS, 1) != 0;
-        float frost = LiquidGlass.blurScale(context);
+        float frost = Math.max(0, Math.min(200,
+                LiquidGlass.setting(context, LiquidGlass.SEARCH_BLUR, 100))) / 100f;
         for (PenguinDockGlass pill : new PenguinDockGlass[] {mSearchPillGlass, mQsbPillGlass}) {
             if (pill == null) continue;
             pill.setPlain(!glass);
@@ -493,7 +604,8 @@ public class Hotseat extends CellLayout implements Insettable {
                 || (dock && mQsb != null && mQsb.getVisibility() == View.VISIBLE);
         int pillSpace = !hasSearchPill ? 0
                 : getResources().getDimensionPixelSize(R.dimen.home_search_pill_height)
-                        + 2 * getResources().getDimensionPixelSize(R.dimen.home_search_pill_gap);
+                        + getResources().getDimensionPixelSize(R.dimen.home_search_pill_gap)
+                        + searchPillGapPx();
         mDockBlurMargin = !dock ? 0
                 : getResources().getDimensionPixelSize(R.dimen.ipad_dock_blur_margin);
         if (lp.height > 0) lp.height += pillSpace + mDockBlurMargin;
@@ -569,19 +681,27 @@ public class Hotseat extends CellLayout implements Insettable {
         });
     }
 
+    private float mPillGlassShown = 1f;
+
+    /** View alpha does not reach the glass blur and rim that SurfaceFlinger draws. */
+    private void applyPillGlassAlpha() {
+        int alpha = Math.round(255 * mPillGlassShown * lensGlassFade());
+        if (mSearchPillGlass != null) mSearchPillGlass.setAlpha(alpha);
+        if (mQsbPillGlass != null) mQsbPillGlass.setAlpha(alpha);
+    }
+
     /** Fades the Search pill out as far as the page dots are shown in its place. */
     private void setSearchPillReveal(float dotsReveal) {
         float shown = 1f - dotsReveal;
         float scale = 0.9f + 0.1f * shown;
         mSearchPill.setAlpha(shown);
-        // View alpha does not reach the glass blur and rim that SurfaceFlinger draws.
-        mSearchPillGlass.setAlpha(Math.round(255 * shown));
+        mPillGlassShown = shown;
         mSearchPill.setScaleX(scale);
         mSearchPill.setScaleY(scale);
         mSearchPill.setClickable(shown > 0.5f);
+        applyPillGlassAlpha();
         if (mQsbPillGlass != null) {
             mQsbAlphaChannels.get(ALPHA_CHANNEL_PAGE_DOTS).setValue(shown);
-            mQsbPillGlass.setAlpha(Math.round(255 * shown));
             mQsb.setScaleX(scale);
             mQsb.setScaleY(scale);
         }
@@ -606,9 +726,12 @@ public class Hotseat extends CellLayout implements Insettable {
         if (mDockGlass == null) return;
         boolean scaled = !mLiveGlassWhileScaled && (getScaleX() != 1f || getScaleY() != 1f);
         float progress = scaled ? 1f : mDockContentBlur;
+        // Swapping the plain fill in and out flickers under the Liquid lens.
+        if (LiquidGlass.isLens(getContext())) progress = 0f;
         mDockGlass.setFlatProgress(progress);
         if (mSearchPillGlass != null) mSearchPillGlass.setFlatProgress(progress);
         if (mQsbPillGlass != null) mQsbPillGlass.setFlatProgress(progress);
+        if (mHotseatGlass != null) mHotseatGlass.setFlatProgress(progress);
     }
 
     @Override
@@ -732,8 +855,7 @@ public class Hotseat extends CellLayout implements Insettable {
         if (mSearchPill.getVisibility() != View.GONE) {
             int pillWidth = mSearchPill.getMeasuredWidth();
             int pillLeft = (r - l - pillWidth) / 2;
-            int pillBottom = getPaddingTop()
-                    - getResources().getDimensionPixelSize(R.dimen.home_search_pill_gap);
+            int pillBottom = getPaddingTop() - searchPillGapPx();
             mSearchPill.layout(pillLeft, pillBottom - mSearchPill.getMeasuredHeight(),
                     pillLeft + pillWidth, pillBottom);
         }

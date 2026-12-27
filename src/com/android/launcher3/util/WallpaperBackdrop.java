@@ -4,6 +4,7 @@ package com.android.launcher3.util;
 import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
 import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
 
+import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -47,6 +48,10 @@ public final class WallpaperBackdrop {
      */
     private static final float MATERIAL_TINT = 0xD4 / 255f;
 
+    /** SystemUI's live wallpaper whose thumbnail is what the home screen shows. */
+    private static final String LIGHT_SWEEP_WALLPAPER =
+            "com.android.systemui.wallpapers.LightSweepWallpaper";
+
     private static WallpaperBackdrop sInstance;
 
     private static final class Entry {
@@ -55,6 +60,7 @@ public final class WallpaperBackdrop {
         int generation;
     }
 
+    private final Context mContext;
     private final WallpaperManager mWallpaperManager;
     /** Each client with where it was last sampled from, or null. */
     private final WeakHashMap<View, PointF> mClients = new WeakHashMap<>();
@@ -74,6 +80,7 @@ public final class WallpaperBackdrop {
     }
 
     private WallpaperBackdrop(Context context) {
+        mContext = context;
         mWallpaperManager = WallpaperManager.getInstance(context);
         mWallpaperManager.addOnColorsChangedListener((colors, which) -> {
             if ((which & WallpaperManager.FLAG_SYSTEM) != 0) reloadAll();
@@ -212,8 +219,10 @@ public final class WallpaperBackdrop {
 
     @Nullable
     private Bitmap create(int width, int height, int blurPx) {
-        if (mWallpaperManager.getWallpaperInfo() != null) return null;
-        Drawable wallpaper = mWallpaperManager.getDrawable();
+        WallpaperInfo live = mWallpaperManager.getWallpaperInfo();
+        if (live != null && !LIGHT_SWEEP_WALLPAPER.equals(live.getServiceName())) return null;
+        Drawable wallpaper = live != null ? live.loadThumbnail(mContext.getPackageManager())
+                : mWallpaperManager.getDrawable();
         if (wallpaper == null || wallpaper.getIntrinsicWidth() <= 0
                 || wallpaper.getIntrinsicHeight() <= 0) {
             return null;

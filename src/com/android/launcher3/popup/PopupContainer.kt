@@ -144,7 +144,10 @@ open class PopupContainer<T : ActivityContext>(
                     }
             )
         } else {
-            val popupWidth = resolveHomescreenPopupWidth(activityContext)
+            // Only the wallpaper carousel needs the wide menu.
+            val popupWidth =
+                if (showWallpaperCarousel) resolveHomescreenPopupWidth(activityContext)
+                else resources.getDimensionPixelSize(R.dimen.bg_popup_item_width)
             systemShortcutContainer = inflateAndAdd(R.layout.system_shortcut_rows_container, this)
             if (showWallpaperCarousel) maybeAddWallpaperCarousel(systemShortcutContainer!!)
             beforeShortcuts?.invoke(systemShortcutContainer!!)

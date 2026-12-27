@@ -31,11 +31,11 @@ import android.graphics.drawable.LayerDrawable
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
-import com.android.internal.R as InternalR
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.launcher3.Launcher
 import com.android.launcher3.LauncherState
 import com.android.launcher3.R
+import com.android.launcher3.Utilities
 import com.android.launcher3.dagger.ActivityContextSingleton
 import com.android.launcher3.folder.Folder
 import com.android.launcher3.graphics.PathWrapper
@@ -131,7 +131,7 @@ constructor(
         }
 
         drawCrossWindowBlur(canvas, pathWrapper, view)
-        drawWorkspaceBlur(canvas, pathWrapper, view)
+        if (!LiquidGlass.isFolderLens(context)) drawWorkspaceBlur(canvas, pathWrapper, view)
     }
 
     private fun drawWorkspaceBlur(canvas: Canvas, pathWrapper: PathWrapper?, view: View) {
@@ -157,8 +157,10 @@ constructor(
         workspaceBlurRenderNode.setOutline(workspaceBlurRenderNodeOutline)
         workspaceBlurRenderNode.setClipToOutline(true)
 
-        val blur =
-            RenderEffect.createBlurEffect(folderBlurRadius, folderBlurRadius, Shader.TileMode.CLAMP)
+        val radius =
+            (folderBlurRadius * LiquidGlass.backdropBlur(context) * LiquidGlass.homeBlur(context))
+                .coerceAtLeast(1f)
+        val blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
         workspaceBlurRenderNode.setRenderEffect(
             if (LiquidGlass.isEnabled(context)) {
                 // The lens sits where the folder is, in the backdrop's own coordinates.
@@ -242,6 +244,8 @@ constructor(
         val surface = surfaceDrawable.mutate()
         val blurDrawable = viewRoot.createBackgroundBlurDrawable()?.apply {
             setBlurRadius(popupBlurRadius)
+            // Menus are read, so they stay blurred where the Liquid lens makes other glass clear.
+            setMaterial(PLAIN_BLUR)
             getPopupCornerRadii(surface, view).applyTo(this)
             setVisible(true, false)
         } ?: return
@@ -265,6 +269,11 @@ constructor(
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) updatePopupBlurAlpha(view.getChildAt(i), alpha)
         }
+    }
+
+    private companion object {
+        /** A blur region that SurfaceFlinger does not draw as glass. */
+        const val PLAIN_BLUR = -1
     }
 
     private data class PopupCornerRadii(
@@ -307,16 +316,10 @@ constructor(
     }
 
     private fun getPopupBlurSurfaceColor(): Int {
-        val color =
-            try {
-                context.getColor(InternalR.color.customColorSurfaceEffect0)
-            } catch (_: Exception) {
-                context.getColor(R.color.materialColorSurfaceContainer)
-            }
-        return if (Color.alpha(color) < 255) {
-            color
-        } else {
-            ColorUtils.setAlphaComponent(color, (0.60f * 255).toInt())
-        }
+        val alpha = if (Utilities.isDarkTheme(context)) 0.70f else 0.80f
+        return ColorUtils.setAlphaComponent(
+            context.getColor(R.color.materialColorSurfaceContainer),
+            (alpha * 255).toInt(),
+        )
     }
 }

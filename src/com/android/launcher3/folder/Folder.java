@@ -2132,8 +2132,10 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         if (root == null || root == this) return null;
         return WallpaperBackdrop.get(getContext()).getBitmap(this, root.getWidth(),
                 root.getHeight(),
-                Math.max(1, Math.round(BACKDROP_BLUR_DP * getResources().getDisplayMetrics().density
-                        * LiquidGlass.blurScale(getContext()))));
+                Math.max(1, Math.round(BACKDROP_BLUR_DP
+                        * getResources().getDisplayMetrics().density
+                        * LiquidGlass.backdropBlur(getContext())
+                        * LiquidGlass.homeBlur(getContext()))));
     }
 
     /**
@@ -2141,6 +2143,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
      * wallpaper.
      */
     private boolean drawBackdropPanel(Canvas canvas, RectF bounds, float radius, Path shape) {
+        // The lens needs the live backdrop.
+        if (LiquidGlass.isFolderLens(getContext())) return false;
         Bitmap bitmap = getBackdropBitmap();
         if (bitmap == null) return false;
         View root = getRootView();
@@ -2172,7 +2176,11 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
         // The tile's quiet rim.
         float density = getResources().getDisplayMetrics().density;
+        fillGlass(canvas, bounds, radius, shape, LiquidGlass.folderWashColor(getContext()));
         drawGlassTint(canvas, bounds, radius, shape);
+        if (LiquidGlass.drawIosRim(getContext(), canvas, bounds, radius, shape, 1f)) {
+            return true;
+        }
         if (LiquidGlass.drawEdgeHighlight(canvas, bounds, radius, shape, density, 1f)) {
             return true;
         }
@@ -2180,7 +2188,8 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
         mBackdropRim.inset(density * 0.25f, density * 0.25f);
         mBackdropRimPaint.setStyle(Paint.Style.STROKE);
         mBackdropRimPaint.setStrokeWidth(density * 0.5f);
-        mBackdropRimPaint.setColor(0x33FFFFFF);
+        mBackdropRimPaint.setColor(0xFFFFFFFF);
+        mBackdropRimPaint.setAlpha(Math.round(0x33 * LiquidGlass.highlight(getContext())));
         float rimRadius = Math.max(0, radius - density * 0.25f);
         canvas.drawRoundRect(mBackdropRim, rimRadius, rimRadius, mBackdropRimPaint);
         return true;
@@ -2189,10 +2198,18 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
     /** The folder's tinted surface, as a lighter veil with a lit rim under Liquid Glass. */
     private void drawGlassBackground(Canvas canvas, RectF bounds, float radius, Path shape) {
         boolean glass = LiquidGlass.isFolderGlass(getContext());
-        mBackground.setAlpha(glass ? 0x8C : 0xCC);
+        boolean lens = LiquidGlass.isFolderLens(getContext());
+        int veil = lens ? 0x38 : glass ? 0x8C : 0xCC;
+        mBackground.setAlpha(glass
+                ? Math.min(0xF0, Math.round(veil * LiquidGlass.frost(getContext()))) : veil);
         mBackground.draw(canvas);
         if (glass) {
+            if (!lens) {
+                fillGlass(canvas, bounds, radius, shape, LiquidGlass.washColor(getContext()));
+            }
             drawGlassTint(canvas, bounds, radius, shape);
+        }
+        if (!LiquidGlass.drawIosRim(getContext(), canvas, bounds, radius, shape, 1f) && glass) {
             LiquidGlass.drawRim(canvas, bounds, radius, shape,
                     getResources().getDisplayMetrics().density, 1f);
         }
@@ -2202,9 +2219,12 @@ public class Folder extends AbstractFloatingView implements ClipPathView, DragSo
 
     /** The blur tint, washed over the folder's glass. */
     private void drawGlassTint(Canvas canvas, RectF bounds, float radius, Path shape) {
-        int tint = LiquidGlass.tintColor(getContext());
-        if (tint == 0) return;
-        mGlassTintPaint.setColor(tint);
+        fillGlass(canvas, bounds, radius, shape, LiquidGlass.tintColor(getContext()));
+    }
+
+    private void fillGlass(Canvas canvas, RectF bounds, float radius, Path shape, int color) {
+        if (color == 0) return;
+        mGlassTintPaint.setColor(color);
         if (shape != null) {
             canvas.drawPath(shape, mGlassTintPaint);
         } else {

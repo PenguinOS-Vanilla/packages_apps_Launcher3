@@ -43,6 +43,7 @@ object LiquidGlass {
                 enabled
                     ?: run {
                         ax(context)
+                        setting(context, HIGHLIGHT, 100)
                         val resolver = context.applicationContext.contentResolver
                         val read = { Settings.Secure.getInt(resolver, SETTING, 0) != 0 }
                         resolver.registerContentObserver(
@@ -56,6 +57,33 @@ object LiquidGlass {
                             },
                         )
                         read().also { enabled = it }
+                    }
+            }
+
+    private const val LENS_MODE_SETTING = "penguin_liquid_glass_lens"
+
+    @Volatile private var lensMode: Boolean? = null
+
+    /** The Liquid lens needs a live compositor region. */
+    @JvmStatic
+    fun isLens(context: Context): Boolean =
+        lensMode
+            ?: synchronized(this) {
+                lensMode
+                    ?: run {
+                        val resolver = context.applicationContext.contentResolver
+                        val read = { Settings.Secure.getInt(resolver, LENS_MODE_SETTING, 0) != 0 }
+                        resolver.registerContentObserver(
+                            Settings.Secure.getUriFor(LENS_MODE_SETTING),
+                            false,
+                            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                                override fun onChange(selfChange: Boolean) {
+                                    lensMode = read()
+                                    notifyChanged()
+                                }
+                            },
+                        )
+                        read().also { lensMode = it }
                     }
             }
 
@@ -81,6 +109,7 @@ object LiquidGlass {
                             object : ContentObserver(Handler(Looper.getMainLooper())) {
                                 override fun onChange(selfChange: Boolean) {
                                     iosStyle = read()
+                                    notifyChanged()
                                 }
                             },
                         )
@@ -158,7 +187,8 @@ object LiquidGlass {
                     reset()
                     addRoundRect(bounds, radius, radius, Path.Direction.CW)
                 }
-        val a = alpha.coerceIn(0f, 1f)
+        val a = alpha.coerceIn(0f, 1f) * (settings[HIGHLIGHT] ?: 100).coerceIn(0, 200) / 100f
+        if (a <= 0f) return
         // A hairline, lit only where the curve faces the light (top-left) and catches its bounce
         // (bottom-right), fading out along the straight sides, as iOS's glass edges are.
         rimPaint.strokeWidth = 1.4f * density
@@ -190,19 +220,110 @@ object LiquidGlass {
         canvas.restoreToCount(count)
     }
 
+    /** Returns whether the iOS layout is on. */
+    @JvmStatic
+    fun drawIosRim(
+        context: Context,
+        canvas: Canvas,
+        bounds: RectF,
+        radius: Float,
+        shape: Path?,
+        alpha: Float,
+    ): Boolean {
+        if (!IosLayout.isActive(context)) return false
+        lightIosRim(context, canvas, bounds, radius, shape, alpha)
+        return true
+    }
+
+    @JvmStatic
+    fun lightIosRim(
+        context: Context,
+        canvas: Canvas,
+        bounds: RectF,
+        radius: Float,
+        shape: Path?,
+        alpha: Float,
+    ) {
+        val a = alpha.coerceIn(0f, 1f) * highlight(context)
+        if (bounds.isEmpty || a <= 0f) return
+        val path =
+            shape
+                ?: rimPath.apply {
+                    reset()
+                    addRoundRect(bounds, radius, radius, Path.Direction.CW)
+                }
+        val corner = (radius / bounds.height()).coerceIn(0.15f, 0.4f)
+        // Twice the visible width, as the outer half is clipped away.
+        rimPaint.strokeWidth = 1.4f * context.resources.displayMetrics.density
+        rimPaint.shader =
+            LinearGradient(
+                0f,
+                bounds.top,
+                0f,
+                bounds.bottom,
+                intArrayOf(white(0.55f * a), 0, black(0.18f * a), 0, white(0.45f * a)),
+                floatArrayOf(0f, corner, 0.5f, 1f - corner, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        val count = canvas.save()
+        canvas.clipPath(path)
+        canvas.drawPath(path, rimPaint)
+        canvas.restoreToCount(count)
+    }
+
+    private fun black(alpha: Float) = Math.round(alpha.coerceIn(0f, 1f) * 255f) shl 24
+
     private fun white(alpha: Float) = (Math.round(alpha.coerceIn(0f, 1f) * 255f) shl 24) or 0xFFFFFF
 
     /** Penguin Laboratory's glass on folders: their veil and lit rim under Liquid Glass. */
     const val FOLDER_GLASS = "penguin_liquid_glass_folders"
     /** The home search pill as glass; off gives it a plain fill. */
     const val SEARCH_GLASS = "penguin_liquid_glass_search_pill"
-    /** The launcher blur of folders and the home search pill, in percent. */
+    /** The home search pill's frost, in percent of the dock's. */
     const val SEARCH_BLUR = "penguin_liquid_glass_search_blur"
 
-    /** The launcher blur as a factor, 0 to 2, in tenths so each step does not make a new backdrop. */
+    // SurfaceFlinger applies these sliders to the glass it draws.
+    private const val BLUR = "penguin_liquid_glass_blur"
+    private const val TINT = "penguin_liquid_glass_tint"
+    private const val FROST = "penguin_liquid_glass_frost"
+    private const val HIGHLIGHT = "penguin_liquid_glass_highlight"
+
+    private fun look(context: Context, key: String): Float =
+        if (isEnabled(context)) setting(context, key, 100).coerceIn(0, 200) / 100f else 1f
+
+    /** How brightly glass rims are lit, 1 by default. */
+    @JvmStatic fun highlight(context: Context): Float = look(context, HIGHLIGHT)
+
+    @JvmStatic fun frost(context: Context): Float = look(context, FROST)
+
     @JvmStatic
-    fun blurScale(context: Context): Float =
-        Math.round(setting(context, SEARCH_BLUR, 100).coerceIn(0, 200) / 10f) / 10f
+    fun frosted(context: Context, color: Int): Int =
+        (Math.round((color ushr 24) * frost(context)).coerceAtMost(0xF0) shl 24) or
+            (color and 0xFFFFFF)
+
+    // In tenths, so a slider being dragged does not blur the wallpaper anew at every step.
+    private fun tenths(scale: Float) = Math.round(scale * 10f) / 10f
+
+    /** Blur of glass drawn from the still wallpaper, 1 by default. */
+    @JvmStatic fun backdropBlur(context: Context): Float = tenths(look(context, BLUR))
+
+    /** The Launcher blur slider, for folders and the search pill; 1 by default. */
+    @JvmStatic
+    fun homeBlur(context: Context): Float =
+        tenths(setting(context, SEARCH_BLUR, 100).coerceIn(0, 200) / 100f)
+
+    /** The Tint slider as a wash over glass SurfaceFlinger does not draw, or 0. */
+    @JvmStatic
+    fun washColor(context: Context): Int {
+        if (!isEnabled(context)) return 0
+        val tint = setting(context, TINT, 0).coerceIn(-100, 100) / 100f
+        return if (tint < 0f) Math.round(-tint * 0.45f * 255f) shl 24 else white(tint * 0.2f)
+    }
+
+    /** Without Liquid Glass a faint light fill keeps the folder visible on a dark wallpaper. */
+    @JvmStatic
+    fun folderWashColor(context: Context): Int =
+        if (isEnabled(context)) washColor(context) else white(0.12f)
 
     private val settings = ConcurrentHashMap<String, Int>()
     private val listeners = CopyOnWriteArraySet<Runnable>()
@@ -233,6 +354,8 @@ object LiquidGlass {
     @JvmStatic
     fun isFolderGlass(context: Context): Boolean =
         isEnabled(context) && setting(context, FOLDER_GLASS, 1) != 0
+
+    @JvmStatic fun isFolderLens(context: Context): Boolean = isEnabled(context) && isLens(context)
 
     /** Runs [listener] when a glass setting changes, so views drawn from them redraw. */
     @JvmStatic fun addChangeListener(listener: Runnable) = listeners.add(listener)

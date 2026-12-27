@@ -25,6 +25,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.FloatProperty
 import android.view.View
+import androidx.core.graphics.ColorUtils
 import androidx.dynamicanimation.animation.DynamicAnimation.MIN_VISIBLE_CHANGE_ALPHA
 import androidx.dynamicanimation.animation.DynamicAnimation.MIN_VISIBLE_CHANGE_PIXELS
 import androidx.dynamicanimation.animation.DynamicAnimation.MIN_VISIBLE_CHANGE_SCALE
@@ -294,9 +295,14 @@ class FolderSpringAnimatorSet(val animatorSet: AnimatorSet) {
                 // folder paints that same surface; the themed folderBackgroundColor is an opaque
                 // panel, which read as a different background from the tile it grew from.
                 val bigFolder = folderIcon.isBigFolder
+                val previewColor = Themes.getAttrColor(context, R.attr.folderPreviewColor)
                 val initialColor =
-                    if (bigFolder) LargeFolderPreview.getPanelColor(context)
-                    else Themes.getAttrColor(context, R.attr.folderPreviewColor)
+                    when {
+                        bigFolder -> LargeFolderPreview.getPanelColor(context)
+                        folderIcon.mBackground.drawsGlassTile() ->
+                            ColorUtils.setAlphaComponent(previewColor, 0)
+                        else -> previewColor
+                    }
                 val finalColor =
                     if (bigFolder) LargeFolderPreview.getPanelColor(context)
                     else Themes.getAttrColor(context, R.attr.folderBackgroundColor)
