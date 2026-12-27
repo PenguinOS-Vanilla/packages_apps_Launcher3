@@ -111,7 +111,9 @@ class AppPairInfo() : CollectionInfo() {
     fun generateTitle(context: Context): CharSequence? {
         val app1: CharSequence? = getFirstApp().title
         val app2: CharSequence? = getSecondApp().title
-        title = context.getString(R.string.app_pair_default_title, app1, app2)
+        title =
+            if (contents.size > 2) contents.joinToString(" | ") { it.title ?: "" }
+            else context.getString(R.string.app_pair_default_title, app1, app2)
         return title
     }
 

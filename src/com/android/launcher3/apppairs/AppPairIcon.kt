@@ -122,7 +122,9 @@ class AppPairIcon :
     fun updateAccessibilityTitle() {
         val app1 = info.getFirstApp().title
         val app2 = info.getSecondApp().title
-        val a11yTitle = context.getString(R.string.app_pair_name_format, app1, app2)
+        val a11yTitle =
+            if (info.getAppContents().size > 2) info.title
+            else context.getString(R.string.app_pair_name_format, app1, app2)
         contentDescription =
             if (info.shouldReportDisabled(context)) {
                 context.getString(R.string.disabled_app_label, a11yTitle)
