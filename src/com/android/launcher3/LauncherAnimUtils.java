@@ -130,6 +130,7 @@ public class LauncherAnimUtils {
     public static final int SCALE_INDEX_REVEAL_ANIM = 3;
     public static final int SCALE_INDEX_WIDGET_TRANSITION = 4;
     public static final int SCALE_INDEX_FOLDER_ANIM = 5;
+    public static final int SCALE_INDEX_SPOTLIGHT = 6;
 
     /** Increase the duration if we prevented the fling, as we are going against a high velocity. */
     public static int blockedFlingDurationFactor(float velocity) {

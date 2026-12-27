@@ -9,7 +9,6 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -21,6 +20,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Picture;
@@ -51,6 +51,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
+import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -68,7 +69,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.android.launcher3.AbstractFloatingView;
 import com.android.launcher3.BubbleTextView;
 import com.android.launcher3.BaseActivity;
+import com.android.launcher3.Hotseat;
 import com.android.launcher3.InvariantDeviceProfile;
+import com.android.launcher3.LauncherAnimUtils;
+import com.android.launcher3.Workspace;
 import com.android.launcher3.views.BaseDragLayer;
 import com.android.launcher3.Launcher;
 import com.android.launcher3.LauncherPrefs;
@@ -81,6 +85,7 @@ import com.android.launcher3.search.SearchCallback;
 import com.android.launcher3.util.ApiWrapper;
 import com.android.launcher3.util.Executors;
 import com.android.launcher3.util.LiquidGlass;
+import com.android.launcher3.util.PenguinDockGlass;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -98,10 +103,41 @@ public class SpotlightView extends AbstractFloatingView
     private static final int APP_CELL_WIDTH_DP = 104;
     private static final String SPOTLIGHT_OPEN_SETTING = "penguin_spotlight_open";
     // The card blurs a quarter-size snapshot of what's behind it, which also keeps the blur cheap.
-    private static final int BACKDROP_SCALE = 4;
+    private static final int BACKDROP_SCALE = 2;
     private static final float BACKDROP_BLUR_RADIUS = 18f;
     private static final float HOME_BLUR_RADIUS = 10f;
     private static final PathInterpolator EASE = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+
+    // Timed from iOS: compact windows open out of the Dynamic Island.
+    private static final int SPACIOUS_DP = 600;
+    private static final Interpolator ISLAND_OPEN = new SpringCurve(0.85f, 3.6f, 320);
+    private static final PathInterpolator ISLAND_CLOSE = new PathInterpolator(0.3f, 0f, 0.5f, 1f);
+    private static final long ISLAND_OPEN_MS = 320;
+    private static final long ISLAND_CLOSE_MS = 200;
+    private static final long CARD_DELAY_MS = 80;
+    private static final long CARD_OPEN_MS = 270;
+    private static final long CARD_CLOSE_MS = 170;
+    private static final float CARD_FROM_SCALE = 0.4f;
+    private static final int CARD_FROM_DY = 40;
+    private static final int CARD_BLUR_DP = 12;
+    private static final Interpolator HOME_OPEN = new SpringCurve(1f, 2.6f, 400);
+    private static final PathInterpolator HOME_CLOSE = new PathInterpolator(0.1f, 0f, 0.2f, 1f);
+    private static final long HOME_OPEN_MS = 400;
+    private static final long HOME_CLOSE_MS = 300;
+    private static final float HOME_SCALE = 0.94f;
+    private static final int HOME_DIM = 0x4D000000;
+    // iOS: the field is 74 pt taller than the island it starts as, and 2 pt in from the card.
+    private static final int FIELD_EXTRA_HEIGHT_DP = 74;
+    private static final int FIELD_INSET_DP = 2;
+    private static final int ISLAND_CARD_GAP_DP = 16;
+    private static final int ISLAND_FIELD_BOTTOM_ALPHA = 0x8C;
+    private static final int LENS_FIELD_TEXT_ALPHA = 0xA6;
+    private static final int LENS_FIELD_BOTTOM_ALPHA = 0x0D;
+    private static final float LENS_FIELD_BLUR_DP = 1f;
+    private static final float LENS_CARD_BLUR_DP = 6f;
+    private static final int LENS_CARD_TINT = 0x66000000;
+    private static final float LENS_RESULTS_BLUR_DP = 18f;
+    private static final int LENS_RESULTS_TINT = 0x99000000;
 
     private BaseActivity mHost;
     private UniversalSearchAlgorithm mSearch;
@@ -112,6 +148,8 @@ public class SpotlightView extends AbstractFloatingView
     private View mCard;
     private View mPanel;
     private ImageView mBackdrop;
+    @Nullable
+    private SpotlightGlass.Home mHomeCapture;
     // In the island's place, all of home blurs behind Spotlight as on iOS, not just the card.
     @Nullable
     private ImageView mHomeBlur;
@@ -125,6 +163,16 @@ public class SpotlightView extends AbstractFloatingView
     private boolean mHadWindowFocus;
     private ValueAnimator mRevealAnimator;
     private float mRevealProgress;
+    // 0 to 1, overshooting a little.
+    private float mMorph;
+    @Nullable
+    private ValueAnimator mMorphAnimator;
+    @Nullable
+    private ValueAnimator mHomeAnimator;
+    private float mHomeProgress;
+    @Nullable
+    private ValueAnimator mCardAnimator;
+    private float mCardProgress;
     private boolean mScreenReceiverRegistered;
     private final BroadcastReceiver mScreenReceiver = new BroadcastReceiver() {
         @Override
@@ -150,6 +198,11 @@ public class SpotlightView extends AbstractFloatingView
             mScreenReceiverRegistered = false;
         }
         if (mRevealAnimator != null) mRevealAnimator.cancel();
+        if (mAtTop) {
+            // Whatever took the view away, home and the status bar must come back.
+            setHomeProgress(0f);
+            setTakingIslandsPlace(mHost, false);
+        }
         super.onDetachedFromWindow();
     }
 
@@ -229,12 +282,10 @@ public class SpotlightView extends AbstractFloatingView
      * place, just above the keyboard.
      */
     public static void show(Launcher launcher, RectF from, boolean atTop) {
-        // Capture before attaching, on the UI thread. Attaching synchronously prevents two
-        // keyboard presses from queuing two independent captures and two search views.
-        attach(launcher, from, atTop, snapshotHome(launcher));
+        attach(launcher, from, atTop);
     }
 
-    private static void attach(BaseActivity host, RectF from, boolean atTop, Bitmap capture) {
+    private static void attach(BaseActivity host, RectF from, boolean atTop) {
         BaseDragLayer<?> layer = host.getDragLayer();
         for (int i = layer.getChildCount() - 1; i >= 0; i--) {
             if (layer.getChildAt(i) instanceof SpotlightView old) {
@@ -242,8 +293,16 @@ public class SpotlightView extends AbstractFloatingView
                 old.removeFromHost();
             }
         }
-        // The experimental panel keeps the status bar and home icons visible.
-        atTop = false;
+        // Capture before attaching, on the UI thread, once a Spotlight that was still closing is
+        // gone and home is back in place. Attaching synchronously prevents two keyboard presses
+        // from queuing two independent captures and two search views.
+        Bitmap capture = host instanceof Launcher launcher ? snapshotHome(launcher) : null;
+        // Compact windows grow the field out of the island or the camera.
+        atTop = host instanceof Launcher && isCompact(layer);
+        if (atTop) {
+            ((Launcher) host).spotlightAnchor(from);
+            setTakingIslandsPlace(host, true);
+        }
         SpotlightView view = (SpotlightView) LayoutInflater.from(host)
                 .inflate(R.layout.spotlight_view, layer, false);
         view.setup(host, atTop, from);
@@ -252,6 +311,11 @@ public class SpotlightView extends AbstractFloatingView
         view.mIsOpen = true;
         view.requestApplyInsets();
         view.post(() -> view.animateOpen(from));
+    }
+
+    private static boolean isCompact(View layer) {
+        float density = layer.getResources().getDisplayMetrics().density;
+        return Math.min(layer.getWidth(), layer.getHeight()) < SPACIOUS_DP * density;
     }
 
     private static Intent dictationIntent() {
@@ -333,9 +397,9 @@ public class SpotlightView extends AbstractFloatingView
     }
 
     /**
-     * The home screen drawn by hand, with the static wallpaper under it, where the screen can't
-     * be captured.
+     * Home's icons and widgets drawn by hand, on transparent, for the glass to show and bend.
      */
+    @Nullable
     private static Bitmap snapshotHome(Launcher launcher) {
         View root = launcher.getDragLayer();
         if (root.getWidth() == 0 || root.getHeight() == 0) {
@@ -344,43 +408,22 @@ public class SpotlightView extends AbstractFloatingView
         int width = root.getWidth() / BACKDROP_SCALE;
         int height = root.getHeight() / BACKDROP_SCALE;
         try {
-            return snapshotHome(launcher, root, width, height, true);
+            return snapshotHome(root, width, height);
         } catch (IllegalArgumentException | IllegalStateException e) {
             // Mid app-close animation the workspace is drawn through a software drawing cache,
-            // which can't draw the icons' hardware bitmaps. Blur the wallpaper alone this time.
-            return snapshotHome(launcher, root, width, height, false);
+            // which can't draw the icons' hardware bitmaps. Show the wallpaper alone this time.
+            return null;
         }
     }
 
-    private static Bitmap snapshotHome(Launcher launcher, View root, int width, int height,
-            boolean withViews) {
+    private static Bitmap snapshotHome(View root, int width, int height) {
         // Recorded and rendered on the GPU: the icons are hardware bitmaps a software canvas
         // can't draw.
         Picture picture = new Picture();
         Canvas canvas = picture.beginRecording(width, height);
         canvas.scale(1f / BACKDROP_SCALE, 1f / BACKDROP_SCALE);
         try {
-            Drawable wallpaper = WallpaperManager.getInstance(launcher).getDrawable();
-            if (wallpaper != null && wallpaper.getIntrinsicWidth() > 0
-                    && wallpaper.getIntrinsicHeight() > 0) {
-                // Centre cropped to the screen, as the system shows it.
-                float scale = Math.max(
-                        (float) root.getWidth() / wallpaper.getIntrinsicWidth(),
-                        (float) root.getHeight() / wallpaper.getIntrinsicHeight());
-                int w = Math.round(wallpaper.getIntrinsicWidth() * scale);
-                int h = Math.round(wallpaper.getIntrinsicHeight() * scale);
-                int left = (root.getWidth() - w) / 2;
-                int top = (root.getHeight() - h) / 2;
-                wallpaper.setBounds(left, top, left + w, top + h);
-                wallpaper.draw(canvas);
-            }
-        } catch (RuntimeException e) {
-            // A live wallpaper, or none readable: the card shows the icons alone.
-        }
-        try {
-            if (withViews) {
-                root.draw(canvas);
-            }
+            root.draw(canvas);
         } finally {
             picture.endRecording();
         }
@@ -389,7 +432,31 @@ public class SpotlightView extends AbstractFloatingView
 
     private void setBackdrop(Bitmap backdrop) {
         mBackdrop.setVisibility(GONE);
-        mPanel.setBackground(new com.android.launcher3.util.PenguinDockGlass(mPanel, true));
+        if (mHost instanceof Launcher launcher) {
+            View root = launcher.getDragLayer();
+            mHomeCapture = new SpotlightGlass.Home(backdrop, root.getWidth(), root.getHeight());
+        }
+        mPanel.setBackground(createGlass(mPanel));
+    }
+
+    private Drawable createGlass(View owner) {
+        if (mHomeCapture == null) return new PenguinDockGlass(owner, true);
+        SpotlightGlass glass = new SpotlightGlass(owner, mHomeCapture);
+        glass.setCornerRadius(getResources().getDimension(R.dimen.spotlight_card_radius));
+        applyFrost(glass);
+        return glass;
+    }
+
+    private void applyFrost(SpotlightGlass glass) {
+        boolean results = mInput.length() > 0;
+        glass.setFrost(results ? LENS_RESULTS_BLUR_DP : LENS_CARD_BLUR_DP,
+                results ? LENS_RESULTS_TINT : LENS_CARD_TINT);
+    }
+
+    private void invalidateGlass() {
+        for (View view : new View[] {mPanel, mField, mCard}) {
+            if (view.getBackground() != null) view.getBackground().invalidateSelf();
+        }
     }
 
     /**
@@ -496,7 +563,9 @@ public class SpotlightView extends AbstractFloatingView
         mPanel = findViewById(R.id.spotlight_panel);
         mPanel.setClipToOutline(true);
         mPanel.setBackgroundResource(R.drawable.bg_spotlight_card);
-        findViewById(R.id.spotlight_clear).setOnClickListener(v -> mInput.setText(""));
+        View clear = findViewById(R.id.spotlight_clear);
+        clear.setVisibility(GONE);
+        clear.setOnClickListener(v -> mInput.setText(""));
         // The mic dictates into the field, as iOS's does, rather than handing the search to an
         // assistant. Without a speech recognizer there is nothing to dictate with.
         mCanDictate = launcher.getPackageManager().resolveActivity(dictationIntent(), 0) != null;
@@ -517,8 +586,11 @@ public class SpotlightView extends AbstractFloatingView
             // As on iOS the field becomes the island: it keeps the island's top edge around the
             // camera, tall enough that its centred text row clears the lens, with the status bar,
             // island and all, out of the way.
-            mField.getLayoutParams().height =
-                    Math.max(0, Math.round(mIslandAtRest.height()) - dp(8)) + dp(56);
+            ViewGroup.MarginLayoutParams field =
+                    (ViewGroup.MarginLayoutParams) mField.getLayoutParams();
+            field.height = Math.round(mIslandAtRest.height()) + dp(FIELD_EXTRA_HEIGHT_DP);
+            field.leftMargin = dp(FIELD_INSET_DP);
+            field.rightMargin = dp(FIELD_INSET_DP);
             mField.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
@@ -527,8 +599,17 @@ public class SpotlightView extends AbstractFloatingView
                             Math.min(mFieldShape.width(), mFieldShape.height()) / 2f);
                 }
             });
-            mField.setClipToOutline(true);
-            mScrim.setBackgroundColor(0x40000000);
+            // The compositor blur would not follow an outline clip.
+            mField.setClipToOutline(false);
+            ((ViewGroup) mField.getParent()).setClipChildren(false);
+            ((ViewGroup) mPanel).setClipChildren(false);
+            ((ViewGroup) mField).getChildAt(0).setVisibility(GONE);
+            mScrim.setBackgroundColor(HOME_DIM);
+            mScrim.setAlpha(0f);
+            mResults.setAlpha(0f);
+            for (int i = 0; i < ((ViewGroup) mField).getChildCount(); i++) {
+                ((ViewGroup) mField).getChildAt(i).setAlpha(0f);
+            }
         } else {
             // Over a desktop window there is no home snapshot to blur, so darken the scrim.
             // SearchActivity also blurs the windows behind this one.
@@ -582,7 +663,8 @@ public class SpotlightView extends AbstractFloatingView
         mTopAligned = true;
         setSplit(!spacious);
         panel.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
-        panel.topMargin = mBarInsets.top + dp(spacious ? 40 : 12);
+        panel.topMargin = mAtTop ? Math.round(mIslandAtRest.top)
+                : mBarInsets.top + dp(spacious ? 40 : 12);
         panel.bottomMargin = Math.max(mImeBottom,
                 mBarInsets.bottom + dp(spacious ? 80 : 12)) + dp(12);
         panel.width = spacious ? Math.min(availableWidth, Math.min(dp(650),
@@ -590,6 +672,7 @@ public class SpotlightView extends AbstractFloatingView
 
         ViewGroup.MarginLayoutParams card = (ViewGroup.MarginLayoutParams) mCard.getLayoutParams();
         card.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        if (mAtTop) card.topMargin = dp(ISLAND_CARD_GAP_DP);
         forcePanelMeasure();
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         int available = Math.max(0, getMeasuredHeight() - panel.topMargin
@@ -612,16 +695,19 @@ public class SpotlightView extends AbstractFloatingView
         if (divider != null && divider != mCard) {
             divider.setVisibility(split ? GONE : VISIBLE);
         }
-        mPanel.setBackground(split ? null
-                : new com.android.launcher3.util.PenguinDockGlass(mPanel, true));
+        mPanel.setBackground(split ? null : createGlass(mPanel));
         mPanel.setClipToOutline(!split);
         mPanel.setElevation(split ? 0 : dp(12));
         content.setPaddingRelative(split ? 0 : dp(16), 0, split ? 0 : dp(16), 0);
-        mField.setBackground(split
-                ? new com.android.launcher3.util.PenguinDockGlass(mField, true) : null);
-        mField.setPaddingRelative(split ? dp(16) : 0, 0, split ? dp(4) : 0, 0);
-        mCard.setBackground(split
-                ? new com.android.launcher3.util.PenguinDockGlass(mCard, true) : null);
+        if (mAtTop) {
+            mField.setBackground(new IslandFieldDrawable());
+            mField.setPaddingRelative(dp(34), 0, dp(24), 0);
+        } else {
+            mField.setBackground(split ? createGlass(mField) : null);
+            mField.setPaddingRelative(split ? dp(16) : 0, 0, split ? dp(4) : 0, 0);
+        }
+        mCard.setBackground(split ? createGlass(mCard) : null);
+        if (mAtTop && mMorph == 0f) setGlassAlpha(mCard, 0);
         mCard.setClipToOutline(split);
         mCard.setPaddingRelative(split ? dp(8) : 0, split ? dp(4) : 0, split ? dp(8) : 0, 0);
         ((ViewGroup.MarginLayoutParams) mCard.getLayoutParams()).topMargin = split ? dp(10) : 0;
@@ -663,7 +749,10 @@ public class SpotlightView extends AbstractFloatingView
         int[] location = new int[2];
         mField.getLocationInWindow(location);
         if (mAtTop) {
-            morphField(true, null);
+            morphField(true, () -> {
+                mFieldShape.setEmpty();
+                mField.invalidate();
+            });
         } else if (mField.getWidth() > 0 && mField.getHeight() > 0) {
             mField.setPivotX(0);
             mField.setPivotY(0);
@@ -674,17 +763,8 @@ public class SpotlightView extends AbstractFloatingView
             mField.animate().scaleX(1).scaleY(1).translationX(0).translationY(0)
                     .setDuration(420).setInterpolator(EASE).start();
         }
-        mScrim.setAlpha(0f);
-        mScrim.animate().alpha(1f).setDuration(250).start();
-        if (mHomeBlur != null) {
-            mHomeBlur.setAlpha(0f);
-            mHomeBlur.animate().alpha(1f).setDuration(250).start();
-        }
-        mCard.setAlpha(0f);
-        mCard.setScaleX(0.94f);
-        mCard.setScaleY(0.94f);
-        mCard.animate().alpha(1f).scaleX(1).scaleY(1).setStartDelay(120).setDuration(320)
-                .setInterpolator(EASE).start();
+        animateHome(true);
+        animateCard(true);
 
         mInput.requestFocus();
         showKeyboardWhenReady();
@@ -692,6 +772,8 @@ public class SpotlightView extends AbstractFloatingView
 
     @Override
     protected void handleClose(boolean animate) {
+        // A second tap while it is already closing must not start the close over.
+        if (animate && !mIsOpen) return;
         mIsOpen = false;
         mSearch.cancel(true);
         getContext().getSystemService(InputMethodManager.class)
@@ -704,24 +786,22 @@ public class SpotlightView extends AbstractFloatingView
             return;
         }
         if (mAtTop) {
-            mScrim.animate().alpha(0f).setDuration(200).start();
-            if (mHomeBlur != null) {
-                mHomeBlur.animate().alpha(0f).setDuration(240).start();
-            }
-            mCard.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setStartDelay(0)
-                    .setDuration(160).start();
+            animateCard(false);
             // Back into the island where it is now, or into the camera when it shows nothing.
             boolean islandShowing = mHost instanceof Launcher launcher
                     && launcher.spotlightAnchor(mIsland);
             mField.setElevation(0);
             morphField(false, () -> {
                 setTakingIslandsPlace(mHost, false);
-                if (islandShowing) {
-                    // Held under the real island while it fades back in over it.
-                    postDelayed(() -> removeFromHost(), 250);
-                } else {
-                    removeFromHost();
+                // Home comes back once the field is the island again, as on iOS.
+                animateHome(false);
+                if (!islandShowing) {
+                    // No island to hand over to: the camera-sized pill fades with home.
+                    mField.animate().alpha(0f).setDuration(HOME_CLOSE_MS / 2).start();
                 }
+                // Held under the real island while it fades back in over it.
+                postDelayed(() -> removeFromHost(),
+                        islandShowing ? Math.max(250, HOME_CLOSE_MS) : HOME_CLOSE_MS);
             });
             return;
         }
@@ -729,7 +809,19 @@ public class SpotlightView extends AbstractFloatingView
     }
 
     private void removeFromHost() {
+        // The delayed call from the close must not take focus from a reopened Spotlight.
+        if (getParent() == null) return;
         if (mRevealAnimator != null) mRevealAnimator.cancel();
+        if (mAtTop) {
+            if (mMorphAnimator != null) {
+                mMorphAnimator.removeAllListeners();
+                mMorphAnimator.cancel();
+            }
+            if (mHomeAnimator != null) mHomeAnimator.cancel();
+            if (mCardAnimator != null) mCardAnimator.cancel();
+            setHomeProgress(0f);
+            setTakingIslandsPlace(mHost, false);
+        }
         animate().cancel();
         mField.animate().cancel();
         mCard.animate().cancel();
@@ -764,31 +856,203 @@ public class SpotlightView extends AbstractFloatingView
         island.offset(-location[0], -location[1]);
         RectF field = new RectF(0, 0, mField.getWidth(), mField.getHeight());
         ViewGroup row = (ViewGroup) mField;
-        ValueAnimator morph = ValueAnimator.ofFloat(open ? 0f : 1f, open ? 1f : 0f);
-        morph.setDuration(open ? 420 : 300);
-        morph.setInterpolator(EASE);
+        // Closed while still growing, it folds back from where it got to.
+        float start = open ? 0f : Math.min(1f, mMorph);
+        if (mMorphAnimator != null) {
+            mMorphAnimator.removeAllListeners();
+            mMorphAnimator.cancel();
+        }
+        ValueAnimator morph = ValueAnimator.ofFloat(start, open ? 1f : 0f);
+        mMorphAnimator = morph;
+        morph.setDuration(open ? ISLAND_OPEN_MS : ISLAND_CLOSE_MS);
+        morph.setInterpolator(open ? ISLAND_OPEN : ISLAND_CLOSE);
         morph.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
+            mMorph = t;
             mFieldShape.set(island.left + (field.left - island.left) * t,
                     island.top + (field.top - island.top) * t,
                     island.right + (field.right - island.right) * t,
                     island.bottom + (field.bottom - island.bottom) * t);
             mField.invalidateOutline();
+            mField.invalidate();
             // The field's contents come in once it has room for them, and go before it shrinks.
             float contentAlpha = Math.max(0f, Math.min(1f, (t - 0.45f) / 0.4f));
             for (int i = 0; i < row.getChildCount(); i++) {
                 row.getChildAt(i).setAlpha(contentAlpha);
             }
         });
-        if (onEnd != null) {
-            morph.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    onEnd.run();
-                }
-            });
-        }
+        morph.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mMorphAnimator == animation) mMorphAnimator = null;
+                if (onEnd != null) onEnd.run();
+            }
+        });
         morph.start();
+    }
+
+    private void animateHome(boolean open) {
+        if (mHomeAnimator != null) mHomeAnimator.cancel();
+        if (open && mHost instanceof Launcher launcher && launcher.getWorkspace() != null
+                && launcher.getHotseat() != null) {
+            launcher.getWorkspace().setPivotToScaleWithSelf(launcher.getHotseat());
+        }
+        ValueAnimator home = ValueAnimator.ofFloat(mHomeProgress, open ? 1f : 0f);
+        home.setDuration(open ? HOME_OPEN_MS : HOME_CLOSE_MS);
+        home.setInterpolator(open ? HOME_OPEN : HOME_CLOSE);
+        home.addUpdateListener(a -> setHomeProgress((float) a.getAnimatedValue()));
+        mHomeAnimator = home;
+        home.start();
+    }
+
+    private void setHomeProgress(float progress) {
+        mHomeProgress = progress;
+        mScrim.setAlpha(Math.max(0f, Math.min(1f, progress)));
+        if (!(mHost instanceof Launcher launcher)) return;
+        float scale = 1f - (1f - HOME_SCALE) * progress;
+        Workspace<?> workspace = launcher.getWorkspace();
+        Hotseat hotseat = launcher.getHotseat();
+        if (workspace != null) {
+            LauncherAnimUtils.WORKSPACE_SCALE_PROPERTY_FACTORY
+                    .get(LauncherAnimUtils.SCALE_INDEX_SPOTLIGHT).set(workspace, scale);
+        }
+        if (hotseat != null) {
+            LauncherAnimUtils.HOTSEAT_SCALE_PROPERTY_FACTORY
+                    .get(LauncherAnimUtils.SCALE_INDEX_SPOTLIGHT).set(hotseat, scale);
+        }
+        if (mHomeCapture != null && workspace != null) {
+            mHomeCapture.scale = scale;
+            mHomeCapture.pivotX = workspace.getLeft() + workspace.getPivotX();
+            mHomeCapture.pivotY = workspace.getTop() + workspace.getPivotY();
+            invalidateGlass();
+        }
+    }
+
+    /** The glass fades as a drawable, as it does not follow a view-alpha layer. */
+    private void animateCard(boolean open) {
+        mCard.animate().cancel();
+        if (mCardAnimator != null) mCardAnimator.cancel();
+        mCard.setPivotX(mCard.getWidth() / 2f);
+        mCard.setPivotY(0f);
+        // Closed while still coming in, it goes back from where it got to.
+        float from = open ? 0f : mCardProgress;
+        ValueAnimator card = ValueAnimator.ofFloat(from, open ? 1f : 0f);
+        mCardAnimator = card;
+        card.setStartDelay(open ? CARD_DELAY_MS : 0);
+        card.setDuration(open ? CARD_OPEN_MS : CARD_CLOSE_MS);
+        card.setInterpolator(open ? EASE : ISLAND_CLOSE);
+        card.addUpdateListener(a -> applyCardProgress((float) a.getAnimatedValue()));
+        card.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                mResults.setRenderEffect(null);
+            }
+        });
+        applyCardProgress(from);
+        card.start();
+    }
+
+    private void applyCardProgress(float t) {
+        mCardProgress = t;
+        float scale = CARD_FROM_SCALE + (1f - CARD_FROM_SCALE) * t;
+        mCard.setScaleX(scale);
+        mCard.setScaleY(scale);
+        mCard.setTranslationY(-dp(CARD_FROM_DY) * (1f - t));
+        float alpha = Math.min(1f, t / 0.6f);
+        setGlassAlpha(mCard, Math.round(255 * alpha));
+        invalidateGlass();
+        mResults.setAlpha(alpha);
+        float blur = dp(CARD_BLUR_DP) * (1f - t);
+        mResults.setRenderEffect(blur < 0.5f ? null
+                : RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP));
+    }
+
+    private final class IslandFieldDrawable extends Drawable {
+        private final PenguinDockGlass mGlass = new PenguinDockGlass(mField, true);
+        @Nullable
+        private final SpotlightGlass mLens = mHomeCapture == null ? null
+                : new SpotlightGlass(mField, mHomeCapture);
+        private final android.graphics.Paint mFill =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Rect mGlassBounds = new android.graphics.Rect();
+        private final RectF mRect = new RectF();
+
+        IslandFieldDrawable() {
+            mGlass.setCapsule(true);
+            if (mLens != null) {
+                mLens.setCapsule();
+                mLens.setFrost(LENS_FIELD_BLUR_DP, 0);
+            }
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            if (mFieldShape.isEmpty() && mMorph <= 0f) return;
+            mRect.set(mFieldShape.isEmpty() ? new RectF(getBounds()) : mFieldShape);
+            float t = Math.max(0f, Math.min(1f, mMorph));
+            float radius = Math.min(mRect.width(), mRect.height()) / 2f;
+            mRect.roundOut(mGlassBounds);
+            Drawable glass = mLens != null ? mLens : mGlass;
+            glass.setBounds(mGlassBounds);
+            glass.setAlpha(Math.round(255 * t));
+            glass.draw(canvas);
+            boolean lens = mLens != null && mLens.isLive();
+            int bottom = Math.round(255
+                    + ((lens ? LENS_FIELD_BOTTOM_ALPHA : ISLAND_FIELD_BOTTOM_ALPHA) - 255) * t);
+            int text = lens ? Math.round(255 + (LENS_FIELD_TEXT_ALPHA - 255) * t) : 255;
+            mFill.setShader(new LinearGradient(0, mRect.top, 0, mRect.bottom,
+                    new int[] {0xFF000000, 0xFF000000, text << 24, bottom << 24},
+                    new float[] {0f, lens ? 0.3f : 0.45f, lens ? 0.62f : 0.45f, 1f},
+                    Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(mRect, radius, radius, mFill);
+            if (lens) {
+                LiquidGlass.lightIosRim(getContext(), canvas, mRect, radius, null, t);
+            } else {
+                LiquidGlass.drawRim(canvas, mRect, radius, null,
+                        getResources().getDisplayMetrics().density, 0.75f * t);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(@Nullable android.graphics.ColorFilter filter) {}
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** A damped spring from rest to 1 over [durationMs], as a time interpolator. */
+    private static final class SpringCurve implements Interpolator {
+        private final float mZeta;
+        private final float mOmega;
+        private final float mSeconds;
+        private final float mEnd;
+
+        SpringCurve(float zeta, float frequencyHz, long durationMs) {
+            mZeta = zeta;
+            mOmega = (float) (2 * Math.PI * frequencyHz);
+            mSeconds = durationMs / 1000f;
+            mEnd = value(mSeconds);
+        }
+
+        private float value(float t) {
+            if (mZeta >= 1f) {
+                float wt = mOmega * t;
+                return 1f - (1f + wt) * (float) Math.exp(-wt);
+            }
+            float wd = mOmega * (float) Math.sqrt(1 - mZeta * mZeta);
+            return 1f - (float) Math.exp(-mZeta * mOmega * t)
+                    * ((float) Math.cos(wd * t) + mZeta * mOmega / wd * (float) Math.sin(wd * t));
+        }
+
+        @Override
+        public float getInterpolation(float input) {
+            return input >= 1f ? 1f : value(input * mSeconds) / mEnd;
+        }
     }
 
     @Override
@@ -869,6 +1133,9 @@ public class SpotlightView extends AbstractFloatingView
         findViewById(R.id.spotlight_clear).setVisibility(mInput.length() == 0 ? GONE : VISIBLE);
         findViewById(R.id.spotlight_mic).setVisibility(
                 mInput.length() == 0 && mCanDictate ? VISIBLE : GONE);
+        for (View view : new View[] {mPanel, mCard}) {
+            if (view.getBackground() instanceof SpotlightGlass glass) applyFrost(glass);
+        }
         mSearch.cancel(false);
         mSearch.doSearch(s.toString(), this);
     }
@@ -1516,7 +1783,7 @@ public class SpotlightView extends AbstractFloatingView
                                 WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).top)
                                 + 32 * density
                         : mLayer.getHeight() - 32 * density;
-                attach(this, new RectF(0, edge, mLayer.getWidth(), edge), false, null);
+                attach(this, new RectF(0, edge, mLayer.getWidth(), edge), false);
             });
         }
 

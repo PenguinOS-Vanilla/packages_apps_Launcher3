@@ -1248,6 +1248,9 @@ public class Launcher extends StatefulActivity<LauncherState>
         if (LauncherPrefs.SHOW_HOTSEAT_BG.get(this)) {
             mHotseat.setHotseatBackground(getDrawable(R.drawable.bkg_appseat),
                     LauncherPrefs.HOTSEAT_OPACITY.get(this) * 255 / 100);
+            boolean glass = LauncherPrefs.HOTSEAT_GLASS.get(this);
+            mHotseat.setHotseatGlass(glass);
+            mHotseat.setIosDockStyle(glass && LauncherPrefs.HOTSEAT_IOS_STYLE.get(this));
         }
 
         // Setup the drag layer
@@ -1620,7 +1623,8 @@ public class Launcher extends StatefulActivity<LauncherState>
         float top = 11 * density;
         WindowInsets insets = mDragLayer.getRootWindowInsets();
         DisplayCutout cutout = insets != null ? insets.getDisplayCutout() : null;
-        if (cutout != null) {
+        // Only a camera on the top edge: turned sideways the island keeps to the top centre.
+        if (cutout != null && !cutout.getBoundingRectTop().isEmpty()) {
             // The lens itself: the cutout's bounding rect can span the whole status bar.
             RectF camera = new RectF();
             Path path = cutout.getCutoutPath();
